@@ -11361,7 +11361,7 @@ func TestGenerateResourceConfig(t *testing.T) {
 			// Previously that nil-deref'd inside getResourceSchemaBlock
 			// and crashed the provider.
 			server: NewGRPCProviderServer(&Provider{
-				ResourcesMap: map[string]*Resource{},
+				ResourcesMap: map[string]*Resource{"test": {}},
 			}),
 			req: &tfprotov5.GenerateResourceConfigRequest{
 				TypeName: "not_registered",
