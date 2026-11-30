@@ -316,7 +316,7 @@ func (p *Provider) GetSchema(req *terraform.ProviderSchemaRequest) (*terraform.P
 // The primary use case of this call is to check that required keys are
 // set.
 func (p *Provider) Validate(c *terraform.ResourceConfig) diag.Diagnostics {
-	if !p.NoInternalValidate {
+	if p == nil || !p.NoInternalValidate {
 		if err := p.InternalValidate(); err != nil {
 			return []diag.Diagnostic{
 				{
