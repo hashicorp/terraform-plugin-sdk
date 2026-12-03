@@ -1085,6 +1085,7 @@ func (r *Resource) ReadDataApply(
 	}
 
 	rt := ResourceTimeout{}
+	// Known limitation: a data source with a schema defining only optional, non-computed attributes, would return a nil InstanceDiff and discard configured timeouts.
 	if d != nil {
 		if _, ok := d.Meta[TimeoutKey]; ok {
 			if err := rt.DiffDecode(d); err != nil {
