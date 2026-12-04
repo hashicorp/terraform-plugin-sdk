@@ -295,9 +295,20 @@ func (s *GRPCProviderServer) getResourceIdentitySchemaBlock(name string) (*confi
 	return res.CoreIdentitySchema()
 }
 
-func (s *GRPCProviderServer) getDatasourceSchemaBlock(name string) *configschema.Block {
-	dat := s.provider.DataSourcesMap[name]
-	return dat.CoreConfigSchema()
+func (s *GRPCProviderServer) getDatasourceSchema(name string) (*Resource, error) {
+	dat, ok := s.provider.DataSourcesMap[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown data source type: %s", name)
+	}
+	return dat, nil
+}
+
+func (s *GRPCProviderServer) getDatasourceSchemaBlock(name string) (*configschema.Block, error) {
+	dat, err := s.getDatasourceSchema(name)
+	if err != nil {
+		return nil, err
+	}
+	return dat.CoreConfigSchema(), nil
 }
 
 func (s *GRPCProviderServer) PrepareProviderConfig(ctx context.Context, req *tfprotov5.PrepareProviderConfigRequest) (*tfprotov5.PrepareProviderConfigResponse, error) {
@@ -465,7 +476,11 @@ func (s *GRPCProviderServer) ValidateDataSourceConfig(ctx context.Context, req *
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.ValidateDataSourceConfigResponse{}
 
-	schemaBlock := s.getDatasourceSchemaBlock(req.TypeName)
+	schemaBlock, err := s.getDatasourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	configVal, err := msgpack.Unmarshal(req.Config.MsgPack, schemaBlock.ImpliedType())
 	if err != nil {
@@ -2057,7 +2072,16 @@ func (s *GRPCProviderServer) ReadDataSource(ctx context.Context, req *tfprotov5.
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.ReadDataSourceResponse{}
 
-	schemaBlock := s.getDatasourceSchemaBlock(req.TypeName)
+	res, err := s.getDatasourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
+	schemaBlock, err := s.getDatasourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	if s.provider.providerDeferred != nil {
 		logging.HelperSchemaDebug(
@@ -2101,11 +2125,6 @@ func (s *GRPCProviderServer) ReadDataSource(ctx context.Context, req *tfprotov5.
 
 	// we need to still build the diff separately with the Read method to match
 	// the old behavior
-	res, ok := s.provider.DataSourcesMap[req.TypeName]
-	if !ok {
-		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown data source: %s", req.TypeName))
-		return resp, nil
-	}
 	diff, err := res.Diff(ctx, nil, config, s.provider.Meta())
 	if err != nil {
 		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)

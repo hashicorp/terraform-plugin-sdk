@@ -6216,7 +6216,7 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := mustGetImpliedType(testCase.server, "test")
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.NewState != nil {
 					t.Logf("resp.NewState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.NewState.MsgPack))
@@ -8188,7 +8188,7 @@ Planned Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("c
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := mustGetImpliedType(testCase.server, "test")
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.PlannedState != nil {
 					t.Logf("resp.PlannedState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.PlannedState.MsgPack))
@@ -9651,7 +9651,7 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := mustGetImpliedType(testCase.server, "test")
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.NewState != nil {
 					t.Logf("resp.NewState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.NewState.MsgPack))
@@ -10645,7 +10645,7 @@ func TestImportResourceState(t *testing.T) {
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := mustGetImpliedType(testCase.server, "test")
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && len(resp.ImportedResources) > 0 {
 					t.Logf("resp.ImportedResources[0].State.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.ImportedResources[0].State.MsgPack))
@@ -11292,7 +11292,7 @@ func TestReadDataSource(t *testing.T) {
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getDatasourceSchemaBlock("test").ImpliedType()
+				ty := mustGetDatasourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.State != nil {
 					t.Logf("resp.State.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.State.MsgPack))
@@ -12444,7 +12444,7 @@ func TestGenerateResourceConfig(t *testing.T) {
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := mustGetImpliedType(testCase.server, "test")
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.Config != nil {
 					t.Logf("resp.Config.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.Config.MsgPack))
@@ -13397,10 +13397,18 @@ func mustMsgpackUnmarshal(ty cty.Type, b []byte) cty.Value {
 	return result
 }
 
-func mustGetImpliedType(s *GRPCProviderServer, name string) cty.Type {
+func mustGetResourceImpliedType(s *GRPCProviderServer, name string) cty.Type {
 	schemaBlock, err := s.getResourceSchemaBlock(name)
 	if err != nil {
 		panic(fmt.Sprintf("cannot get resource schema block: %s", err))
+	}
+	return schemaBlock.ImpliedType()
+}
+
+func mustGetDatasourceImpliedType(s *GRPCProviderServer, name string) cty.Type {
+	schemaBlock, err := s.getDatasourceSchemaBlock(name)
+	if err != nil {
+		panic(fmt.Sprintf("cannot get data source schema block: %s", err))
 	}
 	return schemaBlock.ImpliedType()
 }
