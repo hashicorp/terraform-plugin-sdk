@@ -13397,7 +13397,7 @@ func mustMsgpackUnmarshal(ty cty.Type, b []byte) cty.Value {
 	return result
 }
 
-func mustGetResourceImpliedType(s *GRPCProviderServer, name string) cty.Type {
+func mustGetResourceImpliedType(s *GRPCProviderServer, name string) cty.Type { //nolint:unparam
 	schemaBlock, err := s.getResourceSchemaBlock(name)
 	if err != nil {
 		panic(fmt.Sprintf("cannot get resource schema block: %s", err))
