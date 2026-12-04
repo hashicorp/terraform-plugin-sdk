@@ -3272,7 +3272,6 @@ func TestGRPCProviderServerConfigureProvider(t *testing.T) {
 			t.Parallel()
 
 			resp, err := testCase.server.ConfigureProvider(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3473,7 +3472,6 @@ func TestGRPCProviderServerGetResourceIdentitySchemas(t *testing.T) {
 	}
 
 	for name, testCase := range testCases {
-
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -3482,7 +3480,6 @@ func TestGRPCProviderServerGetResourceIdentitySchemas(t *testing.T) {
 			testReq := &tfprotov5.GetResourceIdentitySchemasRequest{}
 
 			resp, err := server.GetResourceIdentitySchemas(context.Background(), testReq)
-
 			if err != nil {
 				t.Fatalf("unexpected gRPC error: %s", err)
 			}
@@ -3567,7 +3564,6 @@ func TestUpgradeResourceIdentity_jsonState(t *testing.T) {
 	}
 
 	idschema, err := r.CoreIdentitySchema()
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3847,7 +3843,6 @@ func TestGRPCProviderServerGetMetadata(t *testing.T) {
 			testReq := &tfprotov5.GetMetadataRequest{}
 
 			resp, err := server.GetMetadata(context.Background(), testReq)
-
 			if err != nil {
 				t.Fatalf("unexpected gRPC error: %s", err)
 			}
@@ -4688,7 +4683,6 @@ func TestUpgradeState_removedAttr(t *testing.T) {
 			}
 		})
 	}
-
 }
 
 func TestUpgradeState_flatmapState(t *testing.T) {
@@ -6217,13 +6211,12 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp, err := testCase.server.ReadResource(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.NewState != nil {
 					t.Logf("resp.NewState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.NewState.MsgPack))
@@ -8031,6 +8024,158 @@ Planned Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("c
 				},
 			},
 		},
+		// Regression test: when a resource defines Identity and the prior
+		// state contains an empty `timeouts {}` block (a state shape that
+		// older provider versions could persist), the no-op planning
+		// shortcut must still trigger. Previously, because the diff
+		// unconditionally carries identity over from prior state,
+		// `len(diff.Identity) != 0` caused us to skip the shortcut and
+		// re-shape state via the legacy flatmap path, which dropped the
+		// empty timeouts block and produced a spurious `- timeouts {}`
+		// plan. See hashicorp/terraform-provider-google#27055.
+		"identity-noop-preserves-empty-timeouts-block": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"foo": {
+								Type:     TypeString,
+								Optional: true,
+							},
+						},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+								}
+							},
+						},
+						Timeouts: &ResourceTimeout{
+							Create: DefaultTimeout(20 * time.Minute),
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.PlanResourceChangeRequest{
+				TypeName: "test",
+				PriorState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.StringVal("existing"),
+							"foo": cty.StringVal("bar"),
+							// Empty `timeouts {}` block: a non-null object
+							// with all-null inner attributes, which is what
+							// state from older provider versions can look
+							// like for resources that never declared
+							// timeouts in config.
+							"timeouts": cty.ObjectVal(map[string]cty.Value{
+								"create": cty.NullVal(cty.String),
+							}),
+						}),
+					),
+				},
+				ProposedNewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.StringVal("existing"),
+							"foo": cty.StringVal("bar"),
+							// Config has no timeouts block, so proposed
+							// new state has a null timeouts.
+							"timeouts": cty.NullVal(cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							})),
+						}),
+					),
+				},
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.NullVal(cty.String),
+							"foo": cty.StringVal("bar"),
+							"timeouts": cty.NullVal(cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							})),
+						}),
+					),
+				},
+				PriorIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"name": cty.String,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"name": cty.StringVal("existing"),
+							}),
+						),
+					},
+				},
+				PriorPrivate: []byte(`{"_new_extra_shim":{}}`),
+			},
+			// Expect the planned state to equal the prior state exactly:
+			// the no-op shortcut should fire and the timeouts block must
+			// not be dropped.
+			expected: &tfprotov5.PlanResourceChangeResponse{
+				PlannedState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.StringVal("existing"),
+							"foo": cty.StringVal("bar"),
+							"timeouts": cty.ObjectVal(map[string]cty.Value{
+								"create": cty.NullVal(cty.String),
+							}),
+						}),
+					),
+				},
+				PlannedPrivate:              []byte(`{"_new_extra_shim":{}}`),
+				UnsafeToUseLegacyTypeSystem: true,
+				PlannedIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"name": cty.String,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"name": cty.StringVal("existing"),
+							}),
+						),
+					},
+				},
+			},
+		},
 	}
 
 	for name, testCase := range testCases {
@@ -8043,7 +8188,7 @@ Planned Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("c
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.PlannedState != nil {
 					t.Logf("resp.PlannedState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.PlannedState.MsgPack))
@@ -9506,7 +9651,7 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.NewState != nil {
 					t.Logf("resp.NewState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.NewState.MsgPack))
@@ -10495,13 +10640,12 @@ func TestImportResourceState(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp, err := testCase.server.ImportResourceState(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetImpliedType(testCase.server, "test")
 
 				if resp != nil && len(resp.ImportedResources) > 0 {
 					t.Logf("resp.ImportedResources[0].State.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.ImportedResources[0].State.MsgPack))
@@ -10547,7 +10691,6 @@ func TestImportResourceState_Timeouts_None(t *testing.T) {
 	stateVal, err := schema.CoerceValue(cty.ObjectVal(map[string]cty.Value{
 		"id": cty.StringVal("test"),
 	}))
-
 	if err != nil {
 		t.Fatalf("unable to coerce state value: %s", err)
 	}
@@ -10558,7 +10701,6 @@ func TestImportResourceState_Timeouts_None(t *testing.T) {
 	}
 
 	resp, err := server.ImportResourceState(context.Background(), testReq)
-
 	if err != nil {
 		t.Fatalf("unexpected error during ImportResourceState: %s", err)
 	}
@@ -10582,7 +10724,6 @@ func TestImportResourceState_Timeouts_None(t *testing.T) {
 	}
 
 	gotStateVal, err := msgpack.Unmarshal(resp.ImportedResources[0].State.MsgPack, schema.ImpliedType())
-
 	if err != nil {
 		t.Fatalf("unexpected error during MessagePack unmarshal: %s", err)
 	}
@@ -10626,7 +10767,6 @@ func TestImportResourceState_Timeouts_Removed(t *testing.T) {
 	stateVal, err := schema.CoerceValue(cty.ObjectVal(map[string]cty.Value{
 		"id": cty.StringVal("test"),
 	}))
-
 	if err != nil {
 		t.Fatalf("unable to coerce state value: %s", err)
 	}
@@ -10637,7 +10777,6 @@ func TestImportResourceState_Timeouts_Removed(t *testing.T) {
 	}
 
 	resp, err := server.ImportResourceState(context.Background(), testReq)
-
 	if err != nil {
 		t.Fatalf("unexpected error during ImportResourceState: %s", err)
 	}
@@ -10661,7 +10800,6 @@ func TestImportResourceState_Timeouts_Removed(t *testing.T) {
 	}
 
 	gotStateVal, err := msgpack.Unmarshal(resp.ImportedResources[0].State.MsgPack, schema.ImpliedType())
-
 	if err != nil {
 		t.Fatalf("unexpected error during MessagePack unmarshal: %s", err)
 	}
@@ -11149,7 +11287,6 @@ func TestReadDataSource(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp, err := testCase.server.ReadDataSource(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -11370,10 +11507,7 @@ func TestGenerateResourceConfig(t *testing.T) {
 				Diagnostics: []*tfprotov5.Diagnostic{
 					{
 						Severity: tfprotov5.DiagnosticSeverityError,
-						Summary:  "Unknown Resource Type",
-						Detail: `GenerateResourceConfig was called for resource type "not_registered", ` +
-							`which is not registered as a managed resource with this SDK-based provider. ` +
-							`This typically means Terraform is routing a list/query request to the managed-resource schema path.`,
+						Summary:  "unknown resource type: not_registered",
 					},
 				},
 			},
@@ -11787,6 +11921,73 @@ func TestGenerateResourceConfig(t *testing.T) {
 									}))),
 								}),
 							}),
+						}),
+					),
+				},
+			},
+		},
+		"schema-func-resource": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						SchemaFunc: func() map[string]*Schema {
+							return map[string]*Schema{
+								"id": {
+									Type:     TypeString,
+									Computed: true,
+									Optional: true,
+								},
+								"test_computed": {
+									Type:     TypeString,
+									Computed: true,
+								},
+								"test_optional": {
+									Type:     TypeString,
+									Optional: true,
+								},
+								"test_empty_string": {
+									Type:     TypeString,
+									Optional: true,
+								},
+							}
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "test",
+				State: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":                cty.String,
+							"test_computed":     cty.String,
+							"test_optional":     cty.String,
+							"test_empty_string": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":                cty.StringVal("id-val"),
+							"test_computed":     cty.StringVal("computed-val"),
+							"test_optional":     cty.StringVal("optional-val"),
+							"test_empty_string": cty.StringVal(""),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.GenerateResourceConfigResponse{
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":                cty.String,
+							"test_computed":     cty.String,
+							"test_optional":     cty.String,
+							"test_empty_string": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":                cty.NullVal(cty.String),
+							"test_computed":     cty.NullVal(cty.String),
+							"test_optional":     cty.StringVal("optional-val"),
+							"test_empty_string": cty.NullVal(cty.String),
 						}),
 					),
 				},
@@ -12229,7 +12430,6 @@ func TestGenerateResourceConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp, err := testCase.server.GenerateResourceConfig(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -12244,7 +12444,7 @@ func TestGenerateResourceConfig(t *testing.T) {
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.Config != nil {
 					t.Logf("resp.Config.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.Config.MsgPack))
@@ -12517,7 +12717,8 @@ func TestNormalizeNullValues(t *testing.T) {
 						"access_config": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{"public_ptr_domain_name": cty.String, "nat_ip": cty.String}))),
 						"address":       cty.NullVal(cty.String),
 						"name":          cty.StringVal("nic0"),
-					})}),
+					}),
+				}),
 			}),
 			Dst: cty.ObjectVal(map[string]cty.Value{
 				"network_interface": cty.ListVal([]cty.Value{
@@ -12551,7 +12752,8 @@ func TestNormalizeNullValues(t *testing.T) {
 						"access_config": cty.ListValEmpty(cty.Object(map[string]cty.Type{"public_ptr_domain_name": cty.String, "nat_ip": cty.String})),
 						"address":       cty.NullVal(cty.String),
 						"name":          cty.StringVal("nic0"),
-					})}),
+					}),
+				}),
 			}),
 			Dst: cty.ObjectVal(map[string]cty.Value{
 				"network_interface": cty.ListVal([]cty.Value{
@@ -12584,7 +12786,8 @@ func TestNormalizeNullValues(t *testing.T) {
 						"access_config": cty.ListValEmpty(cty.Object(map[string]cty.Type{"public_ptr_domain_name": cty.String, "nat_ip": cty.String})),
 						"address":       cty.NullVal(cty.String),
 						"name":          cty.StringVal("nic0"),
-					})}),
+					}),
+				}),
 			}),
 			Dst: cty.ObjectVal(map[string]cty.Value{
 				"network_interface": cty.ListVal([]cty.Value{
@@ -12781,7 +12984,7 @@ func TestValidateNulls(t *testing.T) {
 			default:
 				for _, d := range diags {
 					if d.Severity == diag.Error {
-						t.Fatalf("unexpected error: %q", d)
+						t.Fatalf("unexpected error: %v", d)
 					}
 				}
 			}
@@ -13178,7 +13381,6 @@ func Test_pathToAttributePath_noSteps(t *testing.T) {
 
 func mustMsgpackMarshal(ty cty.Type, val cty.Value) []byte {
 	result, err := msgpack.Marshal(val, ty)
-
 	if err != nil {
 		panic(fmt.Sprintf("cannot marshal msgpack: %s\n\ntype: %v\n\nvalue: %v", err, ty, val))
 	}
@@ -13188,10 +13390,17 @@ func mustMsgpackMarshal(ty cty.Type, val cty.Value) []byte {
 
 func mustMsgpackUnmarshal(ty cty.Type, b []byte) cty.Value {
 	result, err := msgpack.Unmarshal(b, ty)
-
 	if err != nil {
 		panic(fmt.Sprintf("cannot unmarshal msgpack: %s\n\ntype: %v\n\nvalue: %v", err, ty, b))
 	}
 
 	return result
+}
+
+func mustGetImpliedType(s *GRPCProviderServer, name string) cty.Type {
+	schemaBlock, err := s.getResourceSchemaBlock(name)
+	if err != nil {
+		panic(fmt.Sprintf("cannot get resource schema block: %s", err))
+	}
+	return schemaBlock.ImpliedType()
 }
