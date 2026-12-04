@@ -6216,7 +6216,7 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.NewState != nil {
 					t.Logf("resp.NewState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.NewState.MsgPack))
@@ -8188,7 +8188,7 @@ Planned Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("c
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.PlannedState != nil {
 					t.Logf("resp.PlannedState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.PlannedState.MsgPack))
@@ -9651,7 +9651,7 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.NewState != nil {
 					t.Logf("resp.NewState.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.NewState.MsgPack))
@@ -10645,7 +10645,7 @@ func TestImportResourceState(t *testing.T) {
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && len(resp.ImportedResources) > 0 {
 					t.Logf("resp.ImportedResources[0].State.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.ImportedResources[0].State.MsgPack))
@@ -11292,7 +11292,7 @@ func TestReadDataSource(t *testing.T) {
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getDatasourceSchemaBlock("test").ImpliedType()
+				ty := mustGetDatasourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.State != nil {
 					t.Logf("resp.State.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.State.MsgPack))
@@ -11491,6 +11491,59 @@ func TestGenerateResourceConfig(t *testing.T) {
 		expected    *tfprotov5.GenerateResourceConfigResponse
 		ExpectError string
 	}{
+		"unknown-resource-type": {
+			// Regression for #1575: Terraform can route list/query
+			// requests (e.g. `list "aws_s3_bucket"`) through this
+			// entry point for a name that is not in ResourcesMap.
+			// Previously that nil-deref'd inside getResourceSchemaBlock
+			// and crashed the provider.
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{"test": {}},
+			}),
+			req: &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "not_registered",
+			},
+			expected: &tfprotov5.GenerateResourceConfigResponse{
+				Diagnostics: []*tfprotov5.Diagnostic{
+					{
+						Severity: tfprotov5.DiagnosticSeverityError,
+						Summary:  "unknown resource type: not_registered",
+					},
+				},
+			},
+		},
+		"nil-state": {
+			// Regression for #1575: if req.State is nil, the original
+			// msgpack.Unmarshal(req.State.MsgPack, ...) nil-deref'd.
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Computed: true,
+								Optional: true,
+							},
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "test",
+				// State: nil
+			},
+			expected: &tfprotov5.GenerateResourceConfigResponse{
+				Diagnostics: []*tfprotov5.Diagnostic{
+					{
+						Severity: tfprotov5.DiagnosticSeverityError,
+						Summary:  "Unexpected Generate Config Request",
+						Detail: "An unexpected error was encountered when generating resource configuration. The request did not include a state payload.\n\n" +
+							"This is always a problem with Terraform or terraform-plugin-sdk. Please report this to the provider developer.",
+					},
+				},
+			},
+		},
 		"null-state": {
 			server: NewGRPCProviderServer(&Provider{
 				ResourcesMap: map[string]*Resource{
@@ -12391,7 +12444,7 @@ func TestGenerateResourceConfig(t *testing.T) {
 			}
 
 			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
-				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+				ty := mustGetResourceImpliedType(testCase.server, "test")
 
 				if resp != nil && resp.Config != nil {
 					t.Logf("resp.Config.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.Config.MsgPack))
@@ -13342,4 +13395,20 @@ func mustMsgpackUnmarshal(ty cty.Type, b []byte) cty.Value {
 	}
 
 	return result
+}
+
+func mustGetResourceImpliedType(s *GRPCProviderServer, name string) cty.Type { //nolint:unparam
+	schemaBlock, err := s.getResourceSchemaBlock(name)
+	if err != nil {
+		panic(fmt.Sprintf("cannot get resource schema block: %s", err))
+	}
+	return schemaBlock.ImpliedType()
+}
+
+func mustGetDatasourceImpliedType(s *GRPCProviderServer, name string) cty.Type {
+	schemaBlock, err := s.getDatasourceSchemaBlock(name)
+	if err != nil {
+		panic(fmt.Sprintf("cannot get data source schema block: %s", err))
+	}
+	return schemaBlock.ImpliedType()
 }
