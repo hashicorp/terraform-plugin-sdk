@@ -1,4 +1,4 @@
-// Copyright (c) HashiCorp, Inc.
+// Copyright IBM Corp. 2019, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package schema
@@ -1753,6 +1753,46 @@ func TestProviderValidate(t *testing.T) {
 			P: &Provider{
 				Schema: map[string]*Schema{
 					"foo": {},
+				},
+			},
+			Config: nil,
+			Err:    true,
+		},
+		{
+			P: &Provider{
+				NoInternalValidate: true,
+				Schema: map[string]*Schema{
+					"foo": {
+						Type:     TypeString,
+						Optional: true,
+					},
+				},
+				ResourcesMap: map[string]*Resource{
+					"bar": {
+						Schema: map[string]*Schema{
+							"baz": {},
+						},
+					},
+				},
+			},
+			Config: nil,
+			Err:    false,
+		},
+		{
+			P: &Provider{
+				NoInternalValidate: true,
+				Schema: map[string]*Schema{
+					"foo": {
+						Type:     TypeString,
+						Required: true,
+					},
+				},
+				ResourcesMap: map[string]*Resource{
+					"bar": {
+						Schema: map[string]*Schema{
+							"baz": {},
+						},
+					},
 				},
 			},
 			Config: nil,

@@ -1,4 +1,4 @@
-// Copyright (c) HashiCorp, Inc.
+// Copyright IBM Corp. 2019, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package schema
@@ -3272,7 +3272,6 @@ func TestGRPCProviderServerConfigureProvider(t *testing.T) {
 			t.Parallel()
 
 			resp, err := testCase.server.ConfigureProvider(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3473,7 +3472,6 @@ func TestGRPCProviderServerGetResourceIdentitySchemas(t *testing.T) {
 	}
 
 	for name, testCase := range testCases {
-
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -3482,7 +3480,6 @@ func TestGRPCProviderServerGetResourceIdentitySchemas(t *testing.T) {
 			testReq := &tfprotov5.GetResourceIdentitySchemasRequest{}
 
 			resp, err := server.GetResourceIdentitySchemas(context.Background(), testReq)
-
 			if err != nil {
 				t.Fatalf("unexpected gRPC error: %s", err)
 			}
@@ -3567,7 +3564,6 @@ func TestUpgradeResourceIdentity_jsonState(t *testing.T) {
 	}
 
 	idschema, err := r.CoreIdentitySchema()
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3762,9 +3758,12 @@ func TestGRPCProviderServerGetMetadata(t *testing.T) {
 				},
 				Functions:          []tfprotov5.FunctionMetadata{},
 				EphemeralResources: []tfprotov5.EphemeralResourceMetadata{},
+				ListResources:      []tfprotov5.ListResourceMetadata{},
+				Actions:            []tfprotov5.ActionMetadata{},
 				Resources:          []tfprotov5.ResourceMetadata{},
 				ServerCapabilities: &tfprotov5.ServerCapabilities{
 					GetProviderSchemaOptional: true,
+					GenerateResourceConfig:    true,
 				},
 			},
 		},
@@ -3790,6 +3789,8 @@ func TestGRPCProviderServerGetMetadata(t *testing.T) {
 				},
 				Functions:          []tfprotov5.FunctionMetadata{},
 				EphemeralResources: []tfprotov5.EphemeralResourceMetadata{},
+				ListResources:      []tfprotov5.ListResourceMetadata{},
+				Actions:            []tfprotov5.ActionMetadata{},
 				Resources: []tfprotov5.ResourceMetadata{
 					{
 						TypeName: "test_resource1",
@@ -3800,6 +3801,7 @@ func TestGRPCProviderServerGetMetadata(t *testing.T) {
 				},
 				ServerCapabilities: &tfprotov5.ServerCapabilities{
 					GetProviderSchemaOptional: true,
+					GenerateResourceConfig:    true,
 				},
 			},
 		},
@@ -3814,6 +3816,8 @@ func TestGRPCProviderServerGetMetadata(t *testing.T) {
 				DataSources:        []tfprotov5.DataSourceMetadata{},
 				Functions:          []tfprotov5.FunctionMetadata{},
 				EphemeralResources: []tfprotov5.EphemeralResourceMetadata{},
+				ListResources:      []tfprotov5.ListResourceMetadata{},
+				Actions:            []tfprotov5.ActionMetadata{},
 				Resources: []tfprotov5.ResourceMetadata{
 					{
 						TypeName: "test_resource1",
@@ -3824,6 +3828,7 @@ func TestGRPCProviderServerGetMetadata(t *testing.T) {
 				},
 				ServerCapabilities: &tfprotov5.ServerCapabilities{
 					GetProviderSchemaOptional: true,
+					GenerateResourceConfig:    true,
 				},
 			},
 		},
@@ -3838,7 +3843,6 @@ func TestGRPCProviderServerGetMetadata(t *testing.T) {
 			testReq := &tfprotov5.GetMetadataRequest{}
 
 			resp, err := server.GetMetadata(context.Background(), testReq)
-
 			if err != nil {
 				t.Fatalf("unexpected gRPC error: %s", err)
 			}
@@ -4679,7 +4683,6 @@ func TestUpgradeState_removedAttr(t *testing.T) {
 			}
 		})
 	}
-
 }
 
 func TestUpgradeState_flatmapState(t *testing.T) {
@@ -5707,6 +5710,103 @@ func TestReadResource(t *testing.T) {
 				},
 			},
 		},
+		"prevent-null-identity": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Required: true,
+							},
+							"test": {
+								Type: TypeString,
+							},
+						},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"subscription_id": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"resource_group_name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+								}
+							},
+						},
+						ReadContext: func(ctx context.Context, d *ResourceData, meta interface{}) diag.Diagnostics {
+							err := d.Set("test", "hello")
+							if err != nil {
+								return diag.FromErr(err)
+							}
+
+							return nil
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.ReadResourceRequest{
+				TypeName: "test",
+				CurrentIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"subscription_id":     cty.String,
+								"resource_group_name": cty.String,
+								"name":                cty.String,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"subscription_id":     cty.NullVal(cty.String),
+								"resource_group_name": cty.NullVal(cty.String),
+								"name":                cty.NullVal(cty.String),
+							}),
+						),
+					},
+				},
+				CurrentState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.StringVal("initial"),
+							"test": cty.UnknownVal(cty.String),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.ReadResourceResponse{
+				NewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.StringVal("initial"),
+							"test": cty.StringVal("hello"),
+						}),
+					),
+				},
+				Diagnostics: []*tfprotov5.Diagnostic{
+					{
+						Severity: tfprotov5.DiagnosticSeverityError,
+						Summary: "Missing Resource Identity After Read: The Terraform provider unexpectedly returned no resource identity after having no errors in the resource read. " +
+							"This is always a problem with the provider and should be reported to the provider developer",
+					},
+				},
+			},
+		},
 		"update-resource-identity-may-not-change": {
 			server: NewGRPCProviderServer(&Provider{
 				ResourcesMap: map[string]*Resource{
@@ -5898,6 +5998,112 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 				},
 			},
 		},
+		"update-resource-identity-with-empty-prior-identity-identity-may-change": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Required: true,
+							},
+							"test": {
+								Type: TypeString,
+							},
+						},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"identity_attr_a": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"identity_attr_b": {
+										Type:              TypeInt,
+										OptionalForImport: true,
+									},
+								}
+							},
+						},
+						ReadContext: func(ctx context.Context, d *ResourceData, meta interface{}) diag.Diagnostics {
+							identity, err := d.Identity()
+							if err != nil {
+								return diag.FromErr(err)
+							}
+							err = identity.Set("identity_attr_a", "changed")
+							if err != nil {
+								return diag.FromErr(err)
+							}
+							err = identity.Set("identity_attr_b", 20)
+							if err != nil {
+								return diag.FromErr(err)
+							}
+
+							return nil
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.ReadResourceRequest{
+				TypeName: "test",
+				CurrentIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"identity_attr_a": cty.String,
+								"identity_attr_b": cty.Number,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"identity_attr_a": cty.NullVal(cty.String),
+								"identity_attr_b": cty.NullVal(cty.Number),
+							}),
+						),
+					},
+				},
+				CurrentState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"test": cty.String,
+							"id":   cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"test": cty.StringVal("hello"),
+							"id":   cty.StringVal("initial"),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.ReadResourceResponse{
+				NewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.StringVal("initial"),
+							"test": cty.StringVal("hello"),
+						}),
+					),
+				},
+				NewIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"identity_attr_a": cty.String,
+								"identity_attr_b": cty.Number,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"identity_attr_a": cty.StringVal("changed"),
+								"identity_attr_b": cty.NumberIntVal(20),
+							}),
+						),
+					},
+				},
+			},
+		},
 		"does-not-remove-user-data-from-private": {
 			server: NewGRPCProviderServer(&Provider{
 				ResourcesMap: map[string]*Resource{
@@ -6005,7 +6211,6 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp, err := testCase.server.ReadResource(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -7561,6 +7766,140 @@ Planned Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("c
 				},
 			},
 		},
+		"update-resource-identity-with-empty-prior-identity-identity-may-change": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Required: true,
+							},
+							"test": {
+								Type: TypeString,
+							},
+						},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"identity_attr_a": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"identity_attr_b": {
+										Type:              TypeInt,
+										OptionalForImport: true,
+									},
+								}
+							},
+						},
+						CustomizeDiff: func(ctx context.Context, d *ResourceDiff, meta interface{}) error {
+							identity, err := d.Identity()
+							if err != nil {
+								return err
+							}
+							err = identity.Set("identity_attr_a", "changed")
+							if err != nil {
+								return err
+							}
+							err = identity.Set("identity_attr_b", 20)
+							if err != nil {
+								return err
+							}
+							return nil
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.PlanResourceChangeRequest{
+				TypeName: "test",
+				PriorState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.StringVal("initial"),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+				PriorIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"identity_attr_a": cty.String,
+								"identity_attr_b": cty.Number,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"identity_attr_a": cty.NullVal(cty.String),
+								"identity_attr_b": cty.NullVal(cty.Number),
+							}),
+						),
+					},
+				},
+				ProposedNewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.UnknownVal(cty.String),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.NullVal(cty.String),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.PlanResourceChangeResponse{
+				PlannedState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.UnknownVal(cty.String),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+				RequiresReplace: []*tftypes.AttributePath{
+					tftypes.NewAttributePath().WithAttributeName("id"),
+				},
+				PlannedPrivate:              []byte(`{"_new_extra_shim":{}}`),
+				UnsafeToUseLegacyTypeSystem: true,
+				PlannedIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"identity_attr_a": cty.String,
+								"identity_attr_b": cty.Number,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"identity_attr_a": cty.StringVal("changed"),
+								"identity_attr_b": cty.NumberIntVal(20),
+							}),
+						),
+					},
+				},
+			},
+		},
 		"destroy-resource-identity-may-not-change": {
 			server: NewGRPCProviderServer(&Provider{
 				ResourcesMap: map[string]*Resource{
@@ -7679,6 +8018,158 @@ Planned Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("c
 							}),
 							cty.ObjectVal(map[string]cty.Value{
 								"identity": cty.StringVal("initial"),
+							}),
+						),
+					},
+				},
+			},
+		},
+		// Regression test: when a resource defines Identity and the prior
+		// state contains an empty `timeouts {}` block (a state shape that
+		// older provider versions could persist), the no-op planning
+		// shortcut must still trigger. Previously, because the diff
+		// unconditionally carries identity over from prior state,
+		// `len(diff.Identity) != 0` caused us to skip the shortcut and
+		// re-shape state via the legacy flatmap path, which dropped the
+		// empty timeouts block and produced a spurious `- timeouts {}`
+		// plan. See hashicorp/terraform-provider-google#27055.
+		"identity-noop-preserves-empty-timeouts-block": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"foo": {
+								Type:     TypeString,
+								Optional: true,
+							},
+						},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+								}
+							},
+						},
+						Timeouts: &ResourceTimeout{
+							Create: DefaultTimeout(20 * time.Minute),
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.PlanResourceChangeRequest{
+				TypeName: "test",
+				PriorState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.StringVal("existing"),
+							"foo": cty.StringVal("bar"),
+							// Empty `timeouts {}` block: a non-null object
+							// with all-null inner attributes, which is what
+							// state from older provider versions can look
+							// like for resources that never declared
+							// timeouts in config.
+							"timeouts": cty.ObjectVal(map[string]cty.Value{
+								"create": cty.NullVal(cty.String),
+							}),
+						}),
+					),
+				},
+				ProposedNewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.StringVal("existing"),
+							"foo": cty.StringVal("bar"),
+							// Config has no timeouts block, so proposed
+							// new state has a null timeouts.
+							"timeouts": cty.NullVal(cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							})),
+						}),
+					),
+				},
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.NullVal(cty.String),
+							"foo": cty.StringVal("bar"),
+							"timeouts": cty.NullVal(cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							})),
+						}),
+					),
+				},
+				PriorIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"name": cty.String,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"name": cty.StringVal("existing"),
+							}),
+						),
+					},
+				},
+				PriorPrivate: []byte(`{"_new_extra_shim":{}}`),
+			},
+			// Expect the planned state to equal the prior state exactly:
+			// the no-op shortcut should fire and the timeouts block must
+			// not be dropped.
+			expected: &tfprotov5.PlanResourceChangeResponse{
+				PlannedState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":  cty.String,
+							"foo": cty.String,
+							"timeouts": cty.Object(map[string]cty.Type{
+								"create": cty.String,
+							}),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":  cty.StringVal("existing"),
+							"foo": cty.StringVal("bar"),
+							"timeouts": cty.ObjectVal(map[string]cty.Value{
+								"create": cty.NullVal(cty.String),
+							}),
+						}),
+					),
+				},
+				PlannedPrivate:              []byte(`{"_new_extra_shim":{}}`),
+				UnsafeToUseLegacyTypeSystem: true,
+				PlannedIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"name": cty.String,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"name": cty.StringVal("existing"),
 							}),
 						),
 					},
@@ -8233,6 +8724,210 @@ func TestApplyResourceChange(t *testing.T) {
 				},
 			},
 		},
+		"create: null identity not allowed in ApplyResourceChangeResponse": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 4,
+						CreateContext: func(_ context.Context, rd *ResourceData, _ interface{}) diag.Diagnostics {
+							rd.SetId("baz")
+
+							return nil
+						},
+						Schema: map[string]*Schema{},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"subscription_id": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"resource_group_name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+								}
+							},
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.ApplyResourceChangeRequest{
+				TypeName: "test",
+				PriorState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{}),
+						cty.NullVal(
+							cty.Object(map[string]cty.Type{}),
+						),
+					),
+				},
+				PlannedState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.UnknownVal(cty.String),
+						}),
+					),
+				},
+				PlannedIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"subscription_id":     cty.String,
+								"resource_group_name": cty.String,
+								"name":                cty.String,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"subscription_id":     cty.NullVal(cty.String),
+								"resource_group_name": cty.NullVal(cty.String),
+								"name":                cty.NullVal(cty.String),
+							}),
+						),
+					},
+				},
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.NullVal(cty.String),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.ApplyResourceChangeResponse{
+				NewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.StringVal("baz"),
+						}),
+					),
+				},
+				Private: []uint8(`{"schema_version":"4"}`),
+				Diagnostics: []*tfprotov5.Diagnostic{
+					{
+						Severity: tfprotov5.DiagnosticSeverityError,
+						Summary: "Missing Resource Identity After Create: The Terraform provider unexpectedly returned no resource identity after having no errors in the resource create. " +
+							"This is always a problem with the provider and should be reported to the provider developer",
+					},
+				},
+			},
+		},
+		// Return "Missing Resource Identity" error only if there are no errors
+		// from the resource.
+		// Context: https://github.com/hashicorp/terraform-plugin-sdk/issues/1541
+		"create: null identity with resource error": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 4,
+						CreateContext: func(_ context.Context, rd *ResourceData, _ interface{}) diag.Diagnostics {
+							rd.SetId("baz")
+
+							return diag.Errorf("create error")
+						},
+						Schema: map[string]*Schema{},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"subscription_id": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"resource_group_name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"name": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+								}
+							},
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.ApplyResourceChangeRequest{
+				TypeName: "test",
+				PriorState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{}),
+						cty.NullVal(
+							cty.Object(map[string]cty.Type{}),
+						),
+					),
+				},
+				PlannedState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.UnknownVal(cty.String),
+						}),
+					),
+				},
+				PlannedIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"subscription_id":     cty.String,
+								"resource_group_name": cty.String,
+								"name":                cty.String,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"subscription_id":     cty.NullVal(cty.String),
+								"resource_group_name": cty.NullVal(cty.String),
+								"name":                cty.NullVal(cty.String),
+							}),
+						),
+					},
+				},
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.NullVal(cty.String),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.ApplyResourceChangeResponse{
+				NewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.StringVal("baz"),
+						}),
+					),
+				},
+				Private: []uint8(`{"schema_version":"4"}`),
+				Diagnostics: []*tfprotov5.Diagnostic{
+					{
+						Severity: tfprotov5.DiagnosticSeverityError,
+						Summary:  "create error",
+					},
+				},
+			},
+		},
 		"create-resource-identity-may-change": {
 			server: NewGRPCProviderServer(&Provider{
 				ResourcesMap: map[string]*Resource{
@@ -8700,6 +9395,138 @@ New Identity: cty.ObjectVal(map[string]cty.Value{"identity":cty.StringVal("chang
 							}),
 							cty.ObjectVal(map[string]cty.Value{
 								"identity": cty.StringVal("changed"),
+							}),
+						),
+					},
+				},
+			},
+		},
+		"update-resource-identity-with-empty-prior-identity-identity-may-change": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Required: true,
+							},
+							"test": {
+								Type: TypeString,
+							},
+						},
+						Identity: &ResourceIdentity{
+							Version: 1,
+							SchemaFunc: func() map[string]*Schema {
+								return map[string]*Schema{
+									"identity_attr_a": {
+										Type:              TypeString,
+										RequiredForImport: true,
+									},
+									"identity_attr_b": {
+										Type:              TypeInt,
+										OptionalForImport: true,
+									},
+								}
+							},
+						},
+						UpdateContext: func(_ context.Context, rd *ResourceData, _ interface{}) diag.Diagnostics {
+							identity, err := rd.Identity()
+							if err != nil {
+								return diag.FromErr(err)
+							}
+							err = identity.Set("identity_attr_a", "changed")
+							if err != nil {
+								return diag.FromErr(err)
+							}
+							err = identity.Set("identity_attr_b", 20)
+							if err != nil {
+								return diag.FromErr(err)
+							}
+							rd.SetId("changed")
+							return nil
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.ApplyResourceChangeRequest{
+				TypeName: "test",
+				PriorState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.StringVal("initial"),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+				PlannedState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.StringVal("initial"),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+				PlannedIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"identity_attr_a": cty.String,
+								"identity_attr_b": cty.Number,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"identity_attr_a": cty.NullVal(cty.String),
+								"identity_attr_b": cty.NullVal(cty.Number),
+							}),
+						),
+					},
+				},
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.NullVal(cty.String),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.ApplyResourceChangeResponse{
+				NewState: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":   cty.String,
+							"test": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":   cty.StringVal("changed"),
+							"test": cty.StringVal("initial"),
+						}),
+					),
+				},
+				Private:                     []uint8(`{"schema_version":"1"}`),
+				UnsafeToUseLegacyTypeSystem: true,
+				NewIdentity: &tfprotov5.ResourceIdentityData{
+					IdentityData: &tfprotov5.DynamicValue{
+						MsgPack: mustMsgpackMarshal(
+							cty.Object(map[string]cty.Type{
+								"identity_attr_a": cty.String,
+								"identity_attr_b": cty.Number,
+							}),
+							cty.ObjectVal(map[string]cty.Value{
+								"identity_attr_a": cty.StringVal("changed"),
+								"identity_attr_b": cty.NumberIntVal(20),
 							}),
 						),
 					},
@@ -9813,7 +10640,6 @@ func TestImportResourceState(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp, err := testCase.server.ImportResourceState(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -9865,7 +10691,6 @@ func TestImportResourceState_Timeouts_None(t *testing.T) {
 	stateVal, err := schema.CoerceValue(cty.ObjectVal(map[string]cty.Value{
 		"id": cty.StringVal("test"),
 	}))
-
 	if err != nil {
 		t.Fatalf("unable to coerce state value: %s", err)
 	}
@@ -9876,7 +10701,6 @@ func TestImportResourceState_Timeouts_None(t *testing.T) {
 	}
 
 	resp, err := server.ImportResourceState(context.Background(), testReq)
-
 	if err != nil {
 		t.Fatalf("unexpected error during ImportResourceState: %s", err)
 	}
@@ -9900,7 +10724,6 @@ func TestImportResourceState_Timeouts_None(t *testing.T) {
 	}
 
 	gotStateVal, err := msgpack.Unmarshal(resp.ImportedResources[0].State.MsgPack, schema.ImpliedType())
-
 	if err != nil {
 		t.Fatalf("unexpected error during MessagePack unmarshal: %s", err)
 	}
@@ -9944,7 +10767,6 @@ func TestImportResourceState_Timeouts_Removed(t *testing.T) {
 	stateVal, err := schema.CoerceValue(cty.ObjectVal(map[string]cty.Value{
 		"id": cty.StringVal("test"),
 	}))
-
 	if err != nil {
 		t.Fatalf("unable to coerce state value: %s", err)
 	}
@@ -9955,7 +10777,6 @@ func TestImportResourceState_Timeouts_Removed(t *testing.T) {
 	}
 
 	resp, err := server.ImportResourceState(context.Background(), testReq)
-
 	if err != nil {
 		t.Fatalf("unexpected error during ImportResourceState: %s", err)
 	}
@@ -9979,7 +10800,6 @@ func TestImportResourceState_Timeouts_Removed(t *testing.T) {
 	}
 
 	gotStateVal, err := msgpack.Unmarshal(resp.ImportedResources[0].State.MsgPack, schema.ImpliedType())
-
 	if err != nil {
 		t.Fatalf("unexpected error during MessagePack unmarshal: %s", err)
 	}
@@ -10467,7 +11287,6 @@ func TestReadDataSource(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			resp, err := testCase.server.ReadDataSource(context.Background(), testCase.req)
-
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -10658,6 +11477,931 @@ func TestPrepareProviderConfig(t *testing.T) {
 
 			if tc.ExpectConfig.GoString() != val.GoString() {
 				t.Fatalf("\nexpected: %#v\ngot: %#v", tc.ExpectConfig, val)
+			}
+		})
+	}
+}
+
+func TestGenerateResourceConfig(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		server      *GRPCProviderServer
+		req         *tfprotov5.GenerateResourceConfigRequest
+		expected    *tfprotov5.GenerateResourceConfigResponse
+		ExpectError string
+	}{
+		"null-state": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Computed: true,
+								Optional: true,
+							},
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "test",
+				State: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						}),
+						cty.NullVal(cty.Object(map[string]cty.Type{
+							"id": cty.String,
+						})),
+					),
+				},
+			},
+			ExpectError: "Unexpected Generate Config Request",
+		},
+		"simple-resource": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Computed: true,
+								Optional: true,
+							},
+							"timeouts": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_timeout_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_computed": {
+								Type:     TypeString,
+								Computed: true,
+							},
+							"test_optional": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_required": {
+								Type:     TypeString,
+								Required: true,
+							},
+							"test_deprecated": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Schema{
+									Type: TypeString,
+								},
+								Deprecated: "deprecated",
+							},
+							"test_false_bool": {
+								Type:     TypeBool,
+								Optional: true,
+							},
+							"test_empty_string": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_deprecated_block": {
+								Type:       TypeList,
+								Optional:   true,
+								Deprecated: "deprecated",
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_nested_block": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_nested_block": {
+											Type:     TypeList,
+											Optional: true,
+											Elem: &Resource{
+												Schema: map[string]*Schema{
+													"test_computed": {
+														Type:     TypeString,
+														Computed: true,
+													},
+													"test_optional": {
+														Type:     TypeString,
+														Optional: true,
+													},
+													"test_required": {
+														Type:     TypeString,
+														Required: true,
+													},
+													"test_deprecated": {
+														Type:     TypeList,
+														Optional: true,
+														Elem: &Schema{
+															Type: TypeString,
+														},
+														Deprecated: "deprecated",
+													},
+												},
+											},
+										},
+									},
+								},
+							},
+							"test_nested_deprecated_block": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_nested_block": {
+											Type:       TypeList,
+											Optional:   true,
+											Deprecated: "deprecated",
+											Elem: &Resource{
+												Schema: map[string]*Schema{
+													"test_nested_nested_block_attr": {
+														Type:     TypeString,
+														Optional: true,
+													},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "test",
+				State: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+							"timeouts": cty.List(cty.Object(map[string]cty.Type{
+								"test_timeout_attr": cty.String,
+							})),
+							"test_computed":     cty.String,
+							"test_optional":     cty.String,
+							"test_required":     cty.String,
+							"test_deprecated":   cty.List(cty.String),
+							"test_false_bool":   cty.Bool,
+							"test_empty_string": cty.String,
+							"test_deprecated_block": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_nested_block": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_nested_block": cty.List(cty.Object(map[string]cty.Type{
+									"test_computed":   cty.String,
+									"test_optional":   cty.String,
+									"test_required":   cty.String,
+									"test_deprecated": cty.List(cty.String),
+								})),
+							})),
+							"test_nested_deprecated_block": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_nested_block": cty.List(cty.Object(map[string]cty.Type{
+									"test_nested_nested_block_attr": cty.String,
+								})),
+							})),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.StringVal("id-val"),
+							"timeouts": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_timeout_attr": cty.StringVal("val-a"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_timeout_attr": cty.StringVal("val-b"),
+								}),
+							}),
+							"test_computed": cty.StringVal("computed-val"),
+							"test_optional": cty.StringVal("optional-val"),
+							"test_required": cty.StringVal("required-val"),
+							"test_deprecated": cty.ListVal([]cty.Value{
+								cty.StringVal("hello"),
+								cty.StringVal("world"),
+							}),
+							"test_false_bool":   cty.BoolVal(false),
+							"test_empty_string": cty.StringVal(""),
+							"test_deprecated_block": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-a"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-b"),
+								}),
+							}),
+							"test_nested_block": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.ListVal([]cty.Value{
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed": cty.StringVal("computed-val-a"),
+											"test_optional": cty.StringVal("optional-val-a"),
+											"test_required": cty.StringVal("required-val-a"),
+											"test_deprecated": cty.ListVal([]cty.Value{
+												cty.StringVal("hello-a"),
+												cty.StringVal("world-a"),
+											}),
+										}),
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed": cty.StringVal("computed-val-b"),
+											"test_optional": cty.StringVal("optional-val-b"),
+											"test_required": cty.StringVal("required-val-b"),
+											"test_deprecated": cty.ListVal([]cty.Value{
+												cty.StringVal("hello-b"),
+												cty.StringVal("world-b"),
+											}),
+										}),
+									}),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.ListVal([]cty.Value{
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed": cty.StringVal("computed-val-a"),
+											"test_optional": cty.StringVal("optional-val-a"),
+											"test_required": cty.StringVal("required-val-a"),
+											"test_deprecated": cty.ListVal([]cty.Value{
+												cty.StringVal("hello-a"),
+												cty.StringVal("world-a"),
+											}),
+										}),
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed": cty.StringVal("computed-val-b"),
+											"test_optional": cty.StringVal("optional-val-b"),
+											"test_required": cty.StringVal("required-val-b"),
+											"test_deprecated": cty.ListVal([]cty.Value{
+												cty.StringVal("hello-b"),
+												cty.StringVal("world-b"),
+											}),
+										}),
+									}),
+								}),
+							}),
+							"test_nested_deprecated_block": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.ListVal([]cty.Value{
+										cty.ObjectVal(map[string]cty.Value{
+											"test_nested_nested_block_attr": cty.StringVal("val-a"),
+										}),
+										cty.ObjectVal(map[string]cty.Value{
+											"test_nested_nested_block_attr": cty.StringVal("val-b"),
+										}),
+									}),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.ListVal([]cty.Value{
+										cty.ObjectVal(map[string]cty.Value{
+											"test_nested_nested_block_attr": cty.StringVal("val-a"),
+										}),
+										cty.ObjectVal(map[string]cty.Value{
+											"test_nested_nested_block_attr": cty.StringVal("val-b"),
+										}),
+									}),
+								}),
+							}),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.GenerateResourceConfigResponse{
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+							"timeouts": cty.List(cty.Object(map[string]cty.Type{
+								"test_timeout_attr": cty.String,
+							})),
+							"test_computed":     cty.String,
+							"test_optional":     cty.String,
+							"test_required":     cty.String,
+							"test_deprecated":   cty.List(cty.String),
+							"test_false_bool":   cty.Bool,
+							"test_empty_string": cty.String,
+							"test_deprecated_block": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_nested_block": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_nested_block": cty.List(cty.Object(map[string]cty.Type{
+									"test_computed":   cty.String,
+									"test_optional":   cty.String,
+									"test_required":   cty.String,
+									"test_deprecated": cty.List(cty.String),
+								})),
+							})),
+							"test_nested_deprecated_block": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_nested_block": cty.List(cty.Object(map[string]cty.Type{
+									"test_nested_nested_block_attr": cty.String,
+								})),
+							})),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.NullVal(cty.String),
+							"timeouts": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_timeout_attr": cty.String,
+							}))),
+							"test_computed":     cty.NullVal(cty.String),
+							"test_optional":     cty.StringVal("optional-val"),
+							"test_required":     cty.StringVal("required-val"),
+							"test_deprecated":   cty.NullVal(cty.List(cty.String)),
+							"test_false_bool":   cty.BoolVal(false),
+							"test_empty_string": cty.NullVal(cty.String),
+							"test_deprecated_block": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_nested_block": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.ListVal([]cty.Value{
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed":   cty.NullVal(cty.String),
+											"test_optional":   cty.StringVal("optional-val-a"),
+											"test_required":   cty.StringVal("required-val-a"),
+											"test_deprecated": cty.NullVal(cty.List(cty.String)),
+										}),
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed":   cty.NullVal(cty.String),
+											"test_optional":   cty.StringVal("optional-val-b"),
+											"test_required":   cty.StringVal("required-val-b"),
+											"test_deprecated": cty.NullVal(cty.List(cty.String)),
+										}),
+									}),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.ListVal([]cty.Value{
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed":   cty.NullVal(cty.String),
+											"test_optional":   cty.StringVal("optional-val-a"),
+											"test_required":   cty.StringVal("required-val-a"),
+											"test_deprecated": cty.NullVal(cty.List(cty.String)),
+										}),
+										cty.ObjectVal(map[string]cty.Value{
+											"test_computed":   cty.NullVal(cty.String),
+											"test_optional":   cty.StringVal("optional-val-b"),
+											"test_required":   cty.StringVal("required-val-b"),
+											"test_deprecated": cty.NullVal(cty.List(cty.String)),
+										}),
+									}),
+								}),
+							}),
+							"test_nested_deprecated_block": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+										"test_nested_nested_block_attr": cty.String,
+									}))),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_nested_block": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+										"test_nested_nested_block_attr": cty.String,
+									}))),
+								}),
+							}),
+						}),
+					),
+				},
+			},
+		},
+		"schema-func-resource": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						SchemaFunc: func() map[string]*Schema {
+							return map[string]*Schema{
+								"id": {
+									Type:     TypeString,
+									Computed: true,
+									Optional: true,
+								},
+								"test_computed": {
+									Type:     TypeString,
+									Computed: true,
+								},
+								"test_optional": {
+									Type:     TypeString,
+									Optional: true,
+								},
+								"test_empty_string": {
+									Type:     TypeString,
+									Optional: true,
+								},
+							}
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "test",
+				State: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":                cty.String,
+							"test_computed":     cty.String,
+							"test_optional":     cty.String,
+							"test_empty_string": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":                cty.StringVal("id-val"),
+							"test_computed":     cty.StringVal("computed-val"),
+							"test_optional":     cty.StringVal("optional-val"),
+							"test_empty_string": cty.StringVal(""),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.GenerateResourceConfigResponse{
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id":                cty.String,
+							"test_computed":     cty.String,
+							"test_optional":     cty.String,
+							"test_empty_string": cty.String,
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id":                cty.NullVal(cty.String),
+							"test_computed":     cty.NullVal(cty.String),
+							"test_optional":     cty.StringVal("optional-val"),
+							"test_empty_string": cty.NullVal(cty.String),
+						}),
+					),
+				},
+			},
+		},
+		"schema-behaviors": {
+			server: NewGRPCProviderServer(&Provider{
+				ResourcesMap: map[string]*Resource{
+					"test": {
+						SchemaVersion: 1,
+						Schema: map[string]*Schema{
+							"id": {
+								Type:     TypeString,
+								Computed: true,
+								Optional: true,
+							},
+							"timeouts": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_timeout_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_conflicts_attr_a": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_conflicts_attr_b": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_conflicts_attr_c": {
+								Type:     TypeString,
+								Optional: true,
+								ConflictsWith: []string{
+									"test_conflicts_attr_a",
+									"test_conflicts_attr_b",
+								},
+							},
+							"test_conflicts_block_a": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+								ConflictsWith: []string{
+									"test_conflicts_block_b",
+									"test_conflicts_block_c",
+								},
+							},
+							"test_conflicts_block_b": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_conflicts_block_c": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_exactly_attr_a": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_exactly_attr_b": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_exactly_attr_c": {
+								Type:     TypeString,
+								Optional: true,
+								ExactlyOneOf: []string{
+									"test_exactly_attr_a",
+									"test_exactly_attr_b",
+								},
+							},
+							"test_exactly_block_a": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+								ExactlyOneOf: []string{
+									"test_exactly_block_b",
+									"test_exactly_block_c",
+								},
+							},
+							"test_exactly_block_b": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_exactly_block_c": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_required_with_attr_a": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_required_with_attr_b": {
+								Type:     TypeString,
+								Optional: true,
+							},
+							"test_required_with_attr_c": {
+								Type:     TypeString,
+								Optional: true,
+								RequiredWith: []string{
+									"test_required_with_attr_a",
+									"test_required_with_attr_b",
+								},
+							},
+							"test_required_with_block_a": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+								RequiredWith: []string{
+									"test_required_with_block_b",
+									"test_required_with_block_c",
+								},
+							},
+							"test_required_with_block_b": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+							"test_required_with_block_c": {
+								Type:     TypeList,
+								Optional: true,
+								Elem: &Resource{
+									Schema: map[string]*Schema{
+										"test_nested_block_attr": {
+											Type:     TypeString,
+											Optional: true,
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			}),
+			req: &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "test",
+				State: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+							"timeouts": cty.List(cty.Object(map[string]cty.Type{
+								"test_timeout_attr": cty.String,
+							})),
+							"test_conflicts_attr_a": cty.String,
+							"test_conflicts_attr_b": cty.String,
+							"test_conflicts_attr_c": cty.String,
+							"test_conflicts_block_a": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_conflicts_block_b": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_conflicts_block_c": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_exactly_attr_a": cty.String,
+							"test_exactly_attr_b": cty.String,
+							"test_exactly_attr_c": cty.String,
+							"test_exactly_block_a": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_exactly_block_b": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_exactly_block_c": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})), "test_required_with_attr_a": cty.String,
+							"test_required_with_attr_b": cty.String,
+							"test_required_with_attr_c": cty.String,
+							"test_required_with_block_a": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_required_with_block_b": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_required_with_block_c": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.StringVal("id-val"),
+							"timeouts": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_timeout_attr": cty.StringVal("val-a"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_timeout_attr": cty.StringVal("val-b"),
+								}),
+							}),
+							"test_conflicts_attr_a": cty.StringVal("val-c"),
+							"test_conflicts_attr_b": cty.StringVal("val-d"),
+							"test_conflicts_attr_c": cty.StringVal("val-e"),
+							"test_conflicts_block_a": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-f"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-g"),
+								}),
+							}),
+							"test_conflicts_block_b": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-h"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-i"),
+								}),
+							}),
+							"test_conflicts_block_c": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-j"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-k"),
+								}),
+							}),
+							"test_exactly_attr_a": cty.StringVal("val-l"),
+							"test_exactly_attr_b": cty.StringVal("val-m"),
+							"test_exactly_attr_c": cty.StringVal("val-n"),
+							"test_exactly_block_a": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-o"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-p"),
+								}),
+							}),
+							"test_exactly_block_b": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-q"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-r"),
+								}),
+							}),
+							"test_exactly_block_c": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-s"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-t"),
+								}),
+							}),
+							"test_required_with_attr_a": cty.NullVal(cty.String),
+							"test_required_with_attr_b": cty.StringVal("val-u"),
+							"test_required_with_attr_c": cty.StringVal("val-v"),
+							"test_required_with_block_a": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-w"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-x"),
+								}),
+							}),
+							"test_required_with_block_b": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_required_with_block_c": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-y"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-z"),
+								}),
+							}),
+						}),
+					),
+				},
+			},
+			expected: &tfprotov5.GenerateResourceConfigResponse{
+				Config: &tfprotov5.DynamicValue{
+					MsgPack: mustMsgpackMarshal(
+						cty.Object(map[string]cty.Type{
+							"id": cty.String,
+							"timeouts": cty.List(cty.Object(map[string]cty.Type{
+								"test_timeout_attr": cty.String,
+							})),
+							"test_conflicts_attr_a": cty.String,
+							"test_conflicts_attr_b": cty.String,
+							"test_conflicts_attr_c": cty.String,
+							"test_conflicts_block_a": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_conflicts_block_b": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_conflicts_block_c": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_exactly_attr_a": cty.String,
+							"test_exactly_attr_b": cty.String,
+							"test_exactly_attr_c": cty.String,
+							"test_exactly_block_a": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_exactly_block_b": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_exactly_block_c": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_required_with_attr_a": cty.String,
+							"test_required_with_attr_b": cty.String,
+							"test_required_with_attr_c": cty.String,
+							"test_required_with_block_a": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_required_with_block_b": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+							"test_required_with_block_c": cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							})),
+						}),
+						cty.ObjectVal(map[string]cty.Value{
+							"id": cty.NullVal(cty.String),
+							"timeouts": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_timeout_attr": cty.String,
+							}))),
+							"test_conflicts_attr_a": cty.StringVal("val-c"),
+							"test_conflicts_attr_b": cty.NullVal(cty.String),
+							"test_conflicts_attr_c": cty.NullVal(cty.String),
+							"test_conflicts_block_a": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-f"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-g"),
+								}),
+							}),
+							"test_conflicts_block_b": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_conflicts_block_c": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_exactly_attr_a": cty.StringVal("val-l"),
+							"test_exactly_attr_b": cty.NullVal(cty.String),
+							"test_exactly_attr_c": cty.NullVal(cty.String),
+							"test_exactly_block_a": cty.ListVal([]cty.Value{
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-o"),
+								}),
+								cty.ObjectVal(map[string]cty.Value{
+									"test_nested_block_attr": cty.StringVal("val-p"),
+								}),
+							}),
+							"test_exactly_block_b": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_exactly_block_c": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_required_with_attr_a": cty.NullVal(cty.String),
+							"test_required_with_attr_b": cty.NullVal(cty.String),
+							"test_required_with_attr_c": cty.NullVal(cty.String),
+							"test_required_with_block_a": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_required_with_block_b": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+							"test_required_with_block_c": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{
+								"test_nested_block_attr": cty.String,
+							}))),
+						}),
+					),
+				},
+			},
+		},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resp, err := testCase.server.GenerateResourceConfig(context.Background(), testCase.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if testCase.ExpectError != "" && len(resp.Diagnostics) > 0 {
+				for _, d := range resp.Diagnostics {
+					if !strings.Contains(d.Summary, testCase.ExpectError) {
+						t.Fatalf("Unexpected error: %s/%s", d.Summary, d.Detail)
+					}
+				}
+				return
+			}
+
+			if diff := cmp.Diff(resp, testCase.expected, valueComparer); diff != "" {
+				ty := testCase.server.getResourceSchemaBlock("test").ImpliedType()
+
+				if resp != nil && resp.Config != nil {
+					t.Logf("resp.Config.MsgPack: %s", mustMsgpackUnmarshal(ty, resp.Config.MsgPack))
+				}
+
+				if testCase.expected != nil && testCase.expected.Config != nil {
+					t.Logf("expected: %s", mustMsgpackUnmarshal(ty, testCase.expected.Config.MsgPack))
+				}
+
+				t.Error(diff)
 			}
 		})
 	}
@@ -10920,7 +12664,8 @@ func TestNormalizeNullValues(t *testing.T) {
 						"access_config": cty.NullVal(cty.List(cty.Object(map[string]cty.Type{"public_ptr_domain_name": cty.String, "nat_ip": cty.String}))),
 						"address":       cty.NullVal(cty.String),
 						"name":          cty.StringVal("nic0"),
-					})}),
+					}),
+				}),
 			}),
 			Dst: cty.ObjectVal(map[string]cty.Value{
 				"network_interface": cty.ListVal([]cty.Value{
@@ -10954,7 +12699,8 @@ func TestNormalizeNullValues(t *testing.T) {
 						"access_config": cty.ListValEmpty(cty.Object(map[string]cty.Type{"public_ptr_domain_name": cty.String, "nat_ip": cty.String})),
 						"address":       cty.NullVal(cty.String),
 						"name":          cty.StringVal("nic0"),
-					})}),
+					}),
+				}),
 			}),
 			Dst: cty.ObjectVal(map[string]cty.Value{
 				"network_interface": cty.ListVal([]cty.Value{
@@ -10987,7 +12733,8 @@ func TestNormalizeNullValues(t *testing.T) {
 						"access_config": cty.ListValEmpty(cty.Object(map[string]cty.Type{"public_ptr_domain_name": cty.String, "nat_ip": cty.String})),
 						"address":       cty.NullVal(cty.String),
 						"name":          cty.StringVal("nic0"),
-					})}),
+					}),
+				}),
 			}),
 			Dst: cty.ObjectVal(map[string]cty.Value{
 				"network_interface": cty.ListVal([]cty.Value{
@@ -11184,7 +12931,7 @@ func TestValidateNulls(t *testing.T) {
 			default:
 				for _, d := range diags {
 					if d.Severity == diag.Error {
-						t.Fatalf("unexpected error: %q", d)
+						t.Fatalf("unexpected error: %v", d)
 					}
 				}
 			}
@@ -11581,7 +13328,6 @@ func Test_pathToAttributePath_noSteps(t *testing.T) {
 
 func mustMsgpackMarshal(ty cty.Type, val cty.Value) []byte {
 	result, err := msgpack.Marshal(val, ty)
-
 	if err != nil {
 		panic(fmt.Sprintf("cannot marshal msgpack: %s\n\ntype: %v\n\nvalue: %v", err, ty, val))
 	}
@@ -11591,7 +13337,6 @@ func mustMsgpackMarshal(ty cty.Type, val cty.Value) []byte {
 
 func mustMsgpackUnmarshal(ty cty.Type, b []byte) cty.Value {
 	result, err := msgpack.Unmarshal(b, ty)
-
 	if err != nil {
 		panic(fmt.Sprintf("cannot unmarshal msgpack: %s\n\ntype: %v\n\nvalue: %v", err, ty, b))
 	}

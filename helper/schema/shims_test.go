@@ -1,4 +1,4 @@
-// Copyright (c) HashiCorp, Inc.
+// Copyright IBM Corp. 2019, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package schema
@@ -27,9 +27,10 @@ import (
 )
 
 var (
-	typeComparer  = cmp.Comparer(cty.Type.Equals)
-	valueComparer = cmp.Comparer(cty.Value.RawEquals)
-	equateEmpty   = cmpopts.EquateEmpty()
+	typeComparer    = cmp.Comparer(cty.Type.Equals)
+	valueComparer   = cmp.Comparer(cty.Value.RawEquals)
+	equateEmpty     = cmpopts.EquateEmpty()
+	pathSetComparer = cmp.Comparer(cty.PathSet.Equal)
 )
 
 func testApplyDiff(t *testing.T,
@@ -2231,8 +2232,8 @@ func TestShimSchemaMap_Diff(t *testing.T) {
 					Set: func(v interface{}) int {
 						var buf bytes.Buffer
 						m := v.(map[string]interface{})
-						buf.WriteString(fmt.Sprintf("%s-", m["device_name"].(string)))
-						buf.WriteString(fmt.Sprintf("%t-", m["delete_on_termination"].(bool)))
+						fmt.Fprintf(&buf, "%s-", m["device_name"].(string))
+						fmt.Fprintf(&buf, "%t-", m["delete_on_termination"].(bool))
 						return hashcode.String(buf.String())
 					},
 				},

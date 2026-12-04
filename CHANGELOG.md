@@ -1,3 +1,61 @@
+## 2.41.1 (November 18, 2026)
+
+## 2.41.0 (October 06, 2026)
+
+NOTES:
+
+* This Go module has been updated to Go 1.26 per the [Go support policy](https://golang.org/doc/devel/release.html#policy). Any consumers building on earlier Go versions may experience errors. ([#1622](https://github.com/hashicorp/terraform-plugin-sdk/issues/1622))
+
+ENHANCEMENTS:
+
+* all: adds new logic for handling `ConflictsWith` schema behavior in default resource configuration generation logic. ([#1566](https://github.com/hashicorp/terraform-plugin-sdk/issues/1566))
+* all: adds new logic for handling `ExactlyOneOf` schema behavior in default resource configuration generation logic. ([#1566](https://github.com/hashicorp/terraform-plugin-sdk/issues/1566))
+* all: adds new logic for handling `RequiredWith` schema behavior in default resource configuration generation logic. ([#1566](https://github.com/hashicorp/terraform-plugin-sdk/issues/1566))
+
+BUG FIXES:
+
+* helper/schema: Fixed a bug that caused spurious diffs in the plan when resource identity is set but didn't change. ([#1582](https://github.com/hashicorp/terraform-plugin-sdk/issues/1582))
+* helper/retry: Omitted the last error suffix from the UnexpectedStateError message when there is no last error, instead of printing a nil value ([#1359](https://github.com/hashicorp/terraform-plugin-sdk/issues/1359))
+
+## 2.40.0 (March 10, 2026)
+
+NOTES:
+
+* This release moves the [resource configuration generation](https://developer.hashicorp.com/terraform/language/import/generating-configuration) logic for the `-generate-config-out` flag from Terraform Core to the SDKv2 for Terraform `v1.14.0` and above. There should be no functionality changes for resource configuration generation in this release. ([#1559](https://github.com/hashicorp/terraform-plugin-sdk/issues/1559))
+* This Go module has been updated to Go 1.25 per the [Go support policy](https://golang.org/doc/devel/release.html#policy). Any consumers building on earlier Go versions may experience errors. ([#1564](https://github.com/hashicorp/terraform-plugin-sdk/issues/1564))
+
+## 2.39.0 (February 27, 2026)
+
+ENHANCEMENTS:
+
+* helper/schema: Added support for deprecation messages on attributes and blocks, which are now populated from the Schema's Deprecated field and passed through to the protocol layer ([#1553](https://github.com/hashicorp/terraform-plugin-sdk/issues/1553))
+
+## 2.38.2 (February 02, 2026)
+
+BUG FIXES:
+
+* all: Prevent "Missing Resource Identity" error if the resource returned any errors during apply. ([#1541](https://github.com/hashicorp/terraform-plugin-sdk/issues/1541))
+
+## 2.38.1 (September 22, 2025)
+
+BUG FIXES:
+
+* all: Prevent identity change validation from raising an error when prior identity is empty (all attributes are null) ([#1527](https://github.com/hashicorp/terraform-plugin-sdk/issues/1527))
+
+## 2.38.0 (September 17, 2025)
+
+NOTES:
+
+* all: This Go module has been updated to Go 1.24 per the [Go support policy](https://go.dev/doc/devel/release#policy). It is recommended to review the [Go 1.24 release notes](https://go.dev/doc/go1.24) before upgrading. Any consumers building on earlier Go versions may experience errors. ([#1518](https://github.com/hashicorp/terraform-plugin-sdk/issues/1518))
+* helper/schema: Update the provider server to handle the ListResource RPCs by returning an error since they are not supported by SDKv2. ([#1521](https://github.com/hashicorp/terraform-plugin-sdk/issues/1521))
+* helper/schema: Update the provider server to handle Action RPCs by returning an error since they are not supported by SDKv2. ([#1522](https://github.com/hashicorp/terraform-plugin-sdk/issues/1522))
+
+ENHANCEMENTS:
+
+* helper/schema: Added new helper methods for converting Resource and Identity schemas to protocol representations. ([#1504](https://github.com/hashicorp/terraform-plugin-sdk/issues/1504))
+* helper/schema: Added an additional validation check to ensure the resource identity object is not null. ([#1513](https://github.com/hashicorp/terraform-plugin-sdk/issues/1513))
+* helper/schema: Added the `TfTypeIdentityState()` and `TfTypeResourceState()` methods to `ResourceData` which return the identity and state values as a `tftypes.Value`. ([#1508](https://github.com/hashicorp/terraform-plugin-sdk/issues/1508))
+
 ## 2.37.0 (May 16, 2025)
 
 NOTES:

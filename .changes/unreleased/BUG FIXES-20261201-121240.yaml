@@ -1,0 +1,5 @@
+kind: BUG FIXES
+body: 'helper/schema: fix a bug that prevented practitioner and provider defined timeouts from applying to data sources'
+time: 2026-12-01T12:12:40.166222-06:00
+custom:
+    Issue: "1609"

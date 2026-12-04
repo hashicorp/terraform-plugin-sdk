@@ -1,0 +1,5 @@
+kind: ENHANCEMENTS
+body: 'helper/schema: Added `Provider.NoInternalValidate` field to skip `InternalValidate()` in `Provider.Validate()`.'
+time: 2026-11-30T21:07:14Z
+custom:
+    Issue: "1629"
