@@ -116,12 +116,11 @@ func (s *GRPCProviderServer) UpgradeResourceIdentity(ctx context.Context, req *t
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.UpgradeResourceIdentityResponse{}
 
-	res, ok := s.provider.ResourcesMap[req.TypeName]
-	if !ok {
-		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown resource type: %s", req.TypeName))
+	res, err := s.getResourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
 		return resp, nil
 	}
-
 	schemaBlock, err := s.getResourceIdentitySchemaBlock(req.TypeName)
 	if err != nil {
 		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
@@ -272,19 +271,44 @@ func (s *GRPCProviderServer) getProviderMetaSchemaBlock() *configschema.Block {
 	return InternalMap(s.provider.ProviderMetaSchema).CoreConfigSchema()
 }
 
-func (s *GRPCProviderServer) getResourceSchemaBlock(name string) *configschema.Block {
-	res := s.provider.ResourcesMap[name]
-	return res.CoreConfigSchema()
+func (s *GRPCProviderServer) getResourceSchema(name string) (*Resource, error) {
+	res, ok := s.provider.ResourcesMap[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown resource type: %s", name)
+	}
+	return res, nil
+}
+
+func (s *GRPCProviderServer) getResourceSchemaBlock(name string) (*configschema.Block, error) {
+	res, err := s.getResourceSchema(name)
+	if err != nil {
+		return nil, err
+	}
+	return res.CoreConfigSchema(), nil
 }
 
 func (s *GRPCProviderServer) getResourceIdentitySchemaBlock(name string) (*configschema.Block, error) {
-	res := s.provider.ResourcesMap[name]
+	res, err := s.getResourceSchema(name)
+	if err != nil {
+		return nil, err
+	}
 	return res.CoreIdentitySchema()
 }
 
-func (s *GRPCProviderServer) getDatasourceSchemaBlock(name string) *configschema.Block {
-	dat := s.provider.DataSourcesMap[name]
-	return dat.CoreConfigSchema()
+func (s *GRPCProviderServer) getDatasourceSchema(name string) (*Resource, error) {
+	dat, ok := s.provider.DataSourcesMap[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown data source type: %s", name)
+	}
+	return dat, nil
+}
+
+func (s *GRPCProviderServer) getDatasourceSchemaBlock(name string) (*configschema.Block, error) {
+	dat, err := s.getDatasourceSchema(name)
+	if err != nil {
+		return nil, err
+	}
+	return dat.CoreConfigSchema(), nil
 }
 
 func (s *GRPCProviderServer) PrepareProviderConfig(ctx context.Context, req *tfprotov5.PrepareProviderConfigRequest) (*tfprotov5.PrepareProviderConfigResponse, error) {
@@ -398,7 +422,16 @@ func (s *GRPCProviderServer) ValidateResourceTypeConfig(ctx context.Context, req
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.ValidateResourceTypeConfigResponse{}
 
-	schemaBlock := s.getResourceSchemaBlock(req.TypeName)
+	res, err := s.getResourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
+	schemaBlock, err := s.getResourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	configVal, err := msgpack.Unmarshal(req.Config.MsgPack, schemaBlock.ImpliedType())
 	if err != nil {
@@ -409,11 +442,9 @@ func (s *GRPCProviderServer) ValidateResourceTypeConfig(ctx context.Context, req
 		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, validateWriteOnlyNullValues(configVal, schemaBlock, cty.Path{}))
 	}
 
-	r := s.provider.ResourcesMap[req.TypeName]
-
 	// Calling all ValidateRawResourceConfigFunc here since they validate on the raw go-cty config value
 	// and were introduced after the public provider.ValidateResource method.
-	if r.ValidateRawResourceConfigFuncs != nil {
+	if res.ValidateRawResourceConfigFuncs != nil {
 		writeOnlyAllowed := false
 
 		if req.ClientCapabilities != nil {
@@ -425,7 +456,7 @@ func (s *GRPCProviderServer) ValidateResourceTypeConfig(ctx context.Context, req
 			RawConfig:                  configVal,
 		}
 
-		for _, validateFunc := range r.ValidateRawResourceConfigFuncs {
+		for _, validateFunc := range res.ValidateRawResourceConfigFuncs {
 			validateResp := &ValidateResourceConfigFuncResponse{}
 			validateFunc(ctx, validateReq, validateResp)
 			resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, validateResp.Diagnostics)
@@ -445,7 +476,11 @@ func (s *GRPCProviderServer) ValidateDataSourceConfig(ctx context.Context, req *
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.ValidateDataSourceConfigResponse{}
 
-	schemaBlock := s.getDatasourceSchemaBlock(req.TypeName)
+	schemaBlock, err := s.getDatasourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	configVal, err := msgpack.Unmarshal(req.Config.MsgPack, schemaBlock.ImpliedType())
 	if err != nil {
@@ -472,17 +507,20 @@ func (s *GRPCProviderServer) UpgradeResourceState(ctx context.Context, req *tfpr
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.UpgradeResourceStateResponse{}
 
-	res, ok := s.provider.ResourcesMap[req.TypeName]
-	if !ok {
-		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown resource type: %s", req.TypeName))
+	res, err := s.getResourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
 		return resp, nil
 	}
-	schemaBlock := s.getResourceSchemaBlock(req.TypeName)
+	schemaBlock, err := s.getResourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	version := int(req.Version)
 
 	jsonMap := map[string]interface{}{}
-	var err error
 
 	switch {
 	// We first need to upgrade a flatmap state if it exists.
@@ -835,12 +873,16 @@ func (s *GRPCProviderServer) ReadResource(ctx context.Context, req *tfprotov5.Re
 		Private: reqPrivate,
 	}
 
-	res, ok := s.provider.ResourcesMap[req.TypeName]
-	if !ok {
-		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown resource type: %s", req.TypeName))
+	res, err := s.getResourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
 		return resp, nil
 	}
-	schemaBlock := s.getResourceSchemaBlock(req.TypeName)
+	schemaBlock, err := s.getResourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	if s.provider.providerDeferred != nil {
 		logging.HelperSchemaDebug(
@@ -1007,12 +1049,16 @@ func (s *GRPCProviderServer) PlanResourceChange(ctx context.Context, req *tfprot
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.PlanResourceChangeResponse{}
 
-	res, ok := s.provider.ResourcesMap[req.TypeName]
-	if !ok {
-		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown resource type: %s", req.TypeName))
+	res, err := s.getResourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
 		return resp, nil
 	}
-	schemaBlock := s.getResourceSchemaBlock(req.TypeName)
+	schemaBlock, err := s.getResourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	// This is a signal to Terraform Core that we're doing the best we can to
 	// shim the legacy type system of the SDK onto the Terraform type system
@@ -1362,12 +1408,16 @@ func (s *GRPCProviderServer) ApplyResourceChange(ctx context.Context, req *tfpro
 		NewState: req.PriorState,
 	}
 
-	res, ok := s.provider.ResourcesMap[req.TypeName]
-	if !ok {
-		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown resource type: %s", req.TypeName))
+	res, err := s.getResourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
 		return resp, nil
 	}
-	schemaBlock := s.getResourceSchemaBlock(req.TypeName)
+	schemaBlock, err := s.getResourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	priorStateVal, err := msgpack.Unmarshal(req.PriorState.MsgPack, schemaBlock.ImpliedType())
 	if err != nil {
@@ -1638,16 +1688,13 @@ func (s *GRPCProviderServer) ImportResourceState(ctx context.Context, req *tfpro
 			},
 		)
 
-		// The logic for ensuring the resource type is supported by this provider is inside of (provider).ImportState
-		// We need to check to ensure the resource type is supported before using the schema
-		_, ok := s.provider.ResourcesMap[req.TypeName]
-		if !ok {
-			resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown resource type: %s", req.TypeName))
+		schemaBlock, err := s.getResourceSchemaBlock(req.TypeName)
+		if err != nil {
+			resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
 			return resp, nil
 		}
 
 		// Since we are automatically deferring, send back an unknown value for the imported object
-		schemaBlock := s.getResourceSchemaBlock(req.TypeName)
 		unknownVal := cty.UnknownVal(schemaBlock.ImpliedType())
 		unknownStateMp, err := msgpack.Marshal(unknownVal, schemaBlock.ImpliedType())
 		if err != nil {
@@ -1706,7 +1753,11 @@ func (s *GRPCProviderServer) ImportResourceState(ctx context.Context, req *tfpro
 			resourceType = req.TypeName
 		}
 
-		schemaBlock := s.getResourceSchemaBlock(resourceType)
+		schemaBlock, err := s.getResourceSchemaBlock(resourceType)
+		if err != nil {
+			resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+			return resp, nil
+		}
 		newStateVal, err := hcl2shim.HCL2ValueFromFlatmap(is.Attributes, schemaBlock.ImpliedType())
 		if err != nil {
 			resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
@@ -1798,12 +1849,32 @@ func (s *GRPCProviderServer) GenerateResourceConfig(ctx context.Context, req *tf
 
 	resp := &tfprotov5.GenerateResourceConfigResponse{}
 
-	schemaBlock := s.getResourceSchemaBlock(req.TypeName)
-	res := s.provider.ResourcesMap[req.TypeName]
+	res, err := s.getResourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
+	schemaBlock, err := s.getResourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 	// SchemaMap resolves a resource defined with SchemaFunc, whose Schema
 	// field is nil: reading res.Schema would find no attribute or block,
 	// and the whole state would be returned as configuration.
 	resSchema := schemaMap(res.SchemaMap())
+
+	if req.State == nil {
+		resp.Diagnostics = []*tfprotov5.Diagnostic{
+			{
+				Severity: tfprotov5.DiagnosticSeverityError,
+				Summary:  "Unexpected Generate Config Request",
+				Detail: "An unexpected error was encountered when generating resource configuration. The request did not include a state payload.\n\n" +
+					"This is always a problem with Terraform or terraform-plugin-sdk. Please report this to the provider developer.",
+			},
+		}
+		return resp, nil
+	}
 
 	stateVal, err := msgpack.Unmarshal(req.State.MsgPack, schemaBlock.ImpliedType())
 	if err != nil {
@@ -2001,7 +2072,16 @@ func (s *GRPCProviderServer) ReadDataSource(ctx context.Context, req *tfprotov5.
 	ctx = logging.InitContext(ctx)
 	resp := &tfprotov5.ReadDataSourceResponse{}
 
-	schemaBlock := s.getDatasourceSchemaBlock(req.TypeName)
+	res, err := s.getDatasourceSchema(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
+	schemaBlock, err := s.getDatasourceSchemaBlock(req.TypeName)
+	if err != nil {
+		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
+		return resp, nil
+	}
 
 	if s.provider.providerDeferred != nil {
 		logging.HelperSchemaDebug(
@@ -2045,11 +2125,6 @@ func (s *GRPCProviderServer) ReadDataSource(ctx context.Context, req *tfprotov5.
 
 	// we need to still build the diff separately with the Read method to match
 	// the old behavior
-	res, ok := s.provider.DataSourcesMap[req.TypeName]
-	if !ok {
-		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("unknown data source: %s", req.TypeName))
-		return resp, nil
-	}
 	diff, err := res.Diff(ctx, nil, config, s.provider.Meta())
 	if err != nil {
 		resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, err)
