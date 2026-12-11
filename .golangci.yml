@@ -3,6 +3,7 @@ linters:
   default: none
   enable:
     - copyloopvar
+    - depguard
     - durationcheck
     - errcheck
     - gosec
