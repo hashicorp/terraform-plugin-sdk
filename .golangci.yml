@@ -35,6 +35,15 @@ linters:
       - builtin$
       - examples$
   settings:
+    depguard:
+      rules:
+        main:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: golang.org/x/crypto/bcrypt
+              desc: bcrypt is not allowed; use pbkdf2 instead
     gosec:
       includes:
         # https://github.com/securego/gosec/blob/master/RULES.md
