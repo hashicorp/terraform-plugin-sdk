@@ -1842,6 +1842,12 @@ func (s *GRPCProviderServer) GenerateResourceConfig(ctx context.Context, req *tf
 		ty := val.Type()
 		null := cty.NullVal(ty)
 
+		// CoreConfigSchema adds an implicit top-level ID to the state type.
+		// The provider schema must declare it for it to be valid configuration.
+		if path.Equals(cty.GetAttrPath("id")) && resSchema["id"] == nil {
+			return null, nil
+		}
+
 		// find the attribute or block schema representing the value
 		attr := resSchema.AttributeByPath(path)
 		block := resSchema.BlockByPath(path)
@@ -1857,12 +1863,7 @@ func (s *GRPCProviderServer) GenerateResourceConfig(ctx context.Context, req *tf
 				return null, nil
 			}
 
-			// The legacy SDK adds an Optional+Computed "id" attribute to the
-			// resource schema even if not defined in provider code.
-			// During validation, however, the presence of an extraneous "id"
-			// attribute in config will cause an error.
-			// Remove this attribute so we do not generate an "id" attribute
-			// where there is a risk that it is not in the real resource schema.
+			// Keep omitting top-level optional and computed IDs for compatibility.
 			if path.Equals(cty.GetAttrPath("id")) && attr.Computed && attr.Optional {
 				return null, nil
 			}
