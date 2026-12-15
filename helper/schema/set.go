@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/google/go-cmp/cmp"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/internal/helper/hashcode"
 )
 
@@ -159,7 +158,66 @@ func (s *Set) Equal(raw interface{}) bool {
 	if !ok {
 		return false
 	}
-	return cmp.Equal(s.m, other.m)
+	// valuesEqual, not cmp.Equal: go-cmp's own diff-formatting code
+	// calls reflect.Type.Method by index to render method signatures
+	// in mismatch output, which Go's linker cannot prove is bounded to
+	// any particular type - once reachable at all, it conservatively
+	// keeps every exported method of every type that ever flows
+	// through an interface{} reachable too.
+	return valuesEqual(s.m, other.m)
+}
+
+// valuesEqual recursively compares a and b, preferring a value's own
+// Equal(interface{}) bool method - as *Set itself has, for sets nested
+// inside other sets - over structural comparison at every level, since
+// plain reflect.DeepEqual does not know about custom Equal methods and
+// would otherwise compare Set's unexported hash-function field, which
+// is never deep-equal across two non-nil funcs. Checking for this
+// method is a static interface assertion, not a dynamic
+// reflect.MethodByName lookup, so it does not carry the same cost as
+// go-cmp's approach.
+func valuesEqual(a, b interface{}) bool {
+	if ae, ok := a.(interface{ Equal(interface{}) bool }); ok {
+		return ae.Equal(b)
+	}
+
+	av := reflect.ValueOf(a)
+	bv := reflect.ValueOf(b)
+	if !av.IsValid() || !bv.IsValid() {
+		return av.IsValid() == bv.IsValid()
+	}
+	if av.Type() != bv.Type() {
+		return false
+	}
+
+	switch av.Kind() {
+	case reflect.Map:
+		if av.Len() != bv.Len() {
+			return false
+		}
+		for _, k := range av.MapKeys() {
+			bVal := bv.MapIndex(k)
+			if !bVal.IsValid() {
+				return false
+			}
+			if !valuesEqual(av.MapIndex(k).Interface(), bVal.Interface()) {
+				return false
+			}
+		}
+		return true
+	case reflect.Slice, reflect.Array:
+		if av.Len() != bv.Len() {
+			return false
+		}
+		for i := range av.Len() {
+			if !valuesEqual(av.Index(i).Interface(), bv.Index(i).Interface()) {
+				return false
+			}
+		}
+		return true
+	default:
+		return reflect.DeepEqual(a, b)
+	}
 }
 
 // HashEqual simply checks to the keys the top-level map to the keys in the
