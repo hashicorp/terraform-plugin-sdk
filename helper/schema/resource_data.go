@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
 	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/go-cty/cty/gocty"
 
@@ -270,7 +269,9 @@ func (d *ResourceData) HasChangesExcept(keys ...string) bool {
 func (d *ResourceData) HasChange(key string) bool {
 	o, n := d.GetChange(key)
 
-	return !cmp.Equal(n, o)
+	// valuesEqual is defined in set.go, alongside (*Set).Equal, which
+	// it exists to support.
+	return !valuesEqual(n, o)
 }
 
 // HasChangeExcept returns whether any keys outside the given key have been changed.
