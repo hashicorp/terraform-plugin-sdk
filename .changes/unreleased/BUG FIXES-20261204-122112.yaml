@@ -1,0 +1,5 @@
+kind: BUG FIXES
+body: Fix `invalid memory address or nil pointer dereference` panic in `GenerateResourceConfig`.
+time: 2026-12-04T12:21:12.975625-05:00
+custom:
+    Issue: "1580"
