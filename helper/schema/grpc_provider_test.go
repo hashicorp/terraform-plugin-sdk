@@ -12407,6 +12407,68 @@ func TestGenerateResourceConfig(t *testing.T) {
 	}
 }
 
+func TestGenerateResourceConfigID(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		declareID bool
+		wantID    cty.Value
+	}{
+		"implicit-id": {wantID: cty.NullVal(cty.String)},
+		"explicit-id": {declareID: true, wantID: cty.StringVal("state-id")},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			resourceSchema := map[string]*Schema{
+				"name": {Type: TypeString, Required: true},
+				"nested": {
+					Type:     TypeList,
+					Optional: true,
+					Elem: &Resource{Schema: map[string]*Schema{
+						"id": {Type: TypeString, Optional: true},
+					}},
+				},
+			}
+			resource := &Resource{Schema: resourceSchema}
+			if testCase.declareID {
+				resource.Schema = nil
+				resourceSchema["id"] = &Schema{Type: TypeString, Optional: true}
+				resource.SchemaFunc = func() map[string]*Schema { return resourceSchema }
+			}
+			server := NewGRPCProviderServer(&Provider{ResourcesMap: map[string]*Resource{"test": resource}})
+
+			values := map[string]cty.Value{
+				"id":   cty.StringVal("state-id"),
+				"name": cty.StringVal("resource-name"),
+				"nested": cty.ListVal([]cty.Value{cty.ObjectVal(map[string]cty.Value{
+					"id": cty.StringVal("nested-id"),
+				})}),
+			}
+			state := cty.ObjectVal(values)
+			resp, err := server.GenerateResourceConfig(context.Background(), &tfprotov5.GenerateResourceConfigRequest{
+				TypeName: "test",
+				State:    &tfprotov5.DynamicValue{MsgPack: mustMsgpackMarshal(state.Type(), state)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.Config == nil || len(resp.Diagnostics) != 0 {
+				t.Fatalf("expected generated configuration without diagnostics, got %#v", resp)
+			}
+
+			values["id"] = testCase.wantID
+			want := cty.ObjectVal(values)
+			got := mustMsgpackUnmarshal(state.Type(), resp.Config.MsgPack)
+			if diff := cmp.Diff(want, got, valueComparer); diff != "" {
+				t.Errorf("unexpected generated configuration (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestGetSchemaTimeouts(t *testing.T) {
 	r := &Resource{
 		SchemaVersion: 4,

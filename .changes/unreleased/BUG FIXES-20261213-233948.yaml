@@ -1,0 +1,5 @@
+kind: BUG FIXES
+body: 'helper/schema: Fixed `GenerateResourceConfig` including the implicit resource `id` in generated configuration.'
+time: 2026-12-13T23:39:48Z
+custom:
+    Issue: "1643"
