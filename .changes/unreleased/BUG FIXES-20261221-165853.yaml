@@ -1,0 +1,5 @@
+kind: BUG FIXES
+body: 'helper/retry: Fixed `StateChangeConf.ContinuousTargetOccurence` counting target states that were interrupted by a not found result or by another state when `Pending` is empty'
+time: 2026-12-21T16:58:53Z
+custom:
+    Issue: "1650"

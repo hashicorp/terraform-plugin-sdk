@@ -134,6 +134,10 @@ func (conf *StateChangeConf) WaitForStateContext(ctx context.Context) (interface
 			}
 
 			if res == nil {
+				// Not finding the resource interrupts any continuous
+				// occurrence of the target state.
+				targetOccurence = 0
+
 				// If we didn't find the resource, check if we have been
 				// not finding it for awhile, and if so, report an error.
 				notfoundTick++
@@ -179,6 +183,12 @@ func (conf *StateChangeConf) WaitForStateContext(ctx context.Context) (interface
 					}
 					resCh <- result
 					return
+				}
+
+				// A state that is neither a target nor a pending state
+				// also interrupts any continuous occurrence of the target.
+				if !found {
+					targetOccurence = 0
 				}
 			}
 
