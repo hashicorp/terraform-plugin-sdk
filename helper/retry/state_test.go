@@ -150,6 +150,84 @@ func TestWaitForState_inconsistent_negative(t *testing.T) {
 	}
 }
 
+func TestWaitForState_continuousTargetOccurenceReset(t *testing.T) {
+	type refreshResult struct {
+		found bool
+		state string
+	}
+
+	testCases := map[string]struct {
+		target   []string
+		sequence []refreshResult
+	}{
+		"not found between target states": {
+			target: []string{"done"},
+			sequence: []refreshResult{
+				{found: true, state: "done"},
+				{found: false},
+				{found: true, state: "done"},
+				{found: true, state: "done"},
+			},
+		},
+		"other state between target states without pending": {
+			target: []string{"done"},
+			sequence: []refreshResult{
+				{found: true, state: "done"},
+				{found: true, state: "replicating"},
+				{found: true, state: "done"},
+				{found: true, state: "done"},
+			},
+		},
+		"found between absences without pending": {
+			target: []string{},
+			sequence: []refreshResult{
+				{found: false},
+				{found: true, state: "exists"},
+				{found: false},
+				{found: false},
+			},
+		},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			refreshCount := int64(0)
+
+			conf := &StateChangeConf{
+				Target: testCase.target,
+				Refresh: func() (interface{}, string, error) {
+					idx := int(atomic.AddInt64(&refreshCount, 1)) - 1
+
+					if idx >= len(testCase.sequence) {
+						return nil, "", errors.New("No more states available")
+					}
+
+					if !testCase.sequence[idx].found {
+						return nil, "", nil
+					}
+
+					return idx, testCase.sequence[idx].state, nil
+				},
+				Timeout:                   10 * time.Second,
+				PollInterval:              10 * time.Millisecond,
+				ContinuousTargetOccurence: 2,
+			}
+
+			_, err := conf.WaitForState()
+
+			if err != nil {
+				t.Fatalf("err: %s", err)
+			}
+
+			// The target is only reached continuously by the last two
+			// refreshes of each sequence.
+			if got, expected := atomic.LoadInt64(&refreshCount), int64(len(testCase.sequence)); got != expected {
+				t.Fatalf("Expected %d refreshes, given %d", expected, got)
+			}
+		})
+	}
+}
+
 func TestWaitForState_timeout(t *testing.T) {
 	old := refreshGracePeriod
 	refreshGracePeriod = 5 * time.Millisecond
