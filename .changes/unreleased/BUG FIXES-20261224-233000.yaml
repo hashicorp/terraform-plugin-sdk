@@ -1,0 +1,5 @@
+kind: BUG FIXES
+body: 'helper/schema: Fixed unknown values of optional and computed sets not being planned if the set already has a value'
+time: 2026-12-24T23:30:00.000000+09:00
+custom:
+    Issue: "174"

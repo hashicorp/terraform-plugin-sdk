@@ -1644,7 +1644,8 @@ func (m schemaMap) diffSet(
 				Old:         countStr,
 				NewComputed: true,
 			},
-			customized,
+			// An unknown set is a new value, not an unset one.
+			customized || computedSet,
 		)
 		if finalizedAttr != nil {
 			diff.Attributes[k+".#"] = finalizedAttr

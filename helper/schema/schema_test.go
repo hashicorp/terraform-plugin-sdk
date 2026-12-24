@@ -2628,6 +2628,114 @@ func TestSchemaMap_Diff(t *testing.T) {
 		},
 
 		{
+			Name: "unknown computed set with a value in the state",
+			Schema: map[string]*Schema{
+				"set": {
+					Type:     TypeSet,
+					Optional: true,
+					Computed: true,
+					Elem:     &Schema{Type: TypeString},
+					Set:      HashString,
+				},
+			},
+
+			State: &terraform.InstanceState{
+				ID: "id",
+				Attributes: map[string]string{
+					"set.#":                                "1",
+					"set." + strconv.Itoa(HashString("a")): "a",
+				},
+			},
+
+			Config: map[string]interface{}{
+				"set": hcl2shim.UnknownVariableValue,
+			},
+
+			Diff: &terraform.InstanceDiff{
+				Attributes: map[string]*terraform.ResourceAttrDiff{
+					"set.#": {Old: "1", NewComputed: true},
+				},
+			},
+
+			Err: false,
+		},
+
+		{
+			Name: "unknown computed set with ForceNew in a list block",
+			Schema: map[string]*Schema{
+				"block": {
+					Type:     TypeList,
+					Optional: true,
+					Elem: &Resource{
+						Schema: map[string]*Schema{
+							"set": {
+								Type:     TypeSet,
+								Optional: true,
+								Computed: true,
+								ForceNew: true,
+								Elem:     &Schema{Type: TypeString},
+								Set:      HashString,
+							},
+						},
+					},
+				},
+			},
+
+			State: &terraform.InstanceState{
+				ID: "id",
+				Attributes: map[string]string{
+					"block.#":       "1",
+					"block.0.set.#": "1",
+					"block.0.set." + strconv.Itoa(HashString("a")): "a",
+				},
+			},
+
+			Config: map[string]interface{}{
+				"block": []interface{}{
+					map[string]interface{}{
+						"set": hcl2shim.UnknownVariableValue,
+					},
+				},
+			},
+
+			Diff: &terraform.InstanceDiff{
+				Attributes: map[string]*terraform.ResourceAttrDiff{
+					"block.#":       {Old: "1", New: "1"},
+					"block.0.set.#": {Old: "1", NewComputed: true, RequiresNew: true},
+				},
+			},
+
+			Err: false,
+		},
+
+		{
+			Name: "computed set that is not in the config",
+			Schema: map[string]*Schema{
+				"set": {
+					Type:     TypeSet,
+					Optional: true,
+					Computed: true,
+					Elem:     &Schema{Type: TypeString},
+					Set:      HashString,
+				},
+			},
+
+			State: &terraform.InstanceState{
+				ID: "id",
+				Attributes: map[string]string{
+					"set.#":                                "1",
+					"set." + strconv.Itoa(HashString("a")): "a",
+				},
+			},
+
+			Config: map[string]interface{}{},
+
+			Diff: nil,
+
+			Err: false,
+		},
+
+		{
 			Name: "List with computed schema and ForceNew",
 			Schema: map[string]*Schema{
 				"config": {
