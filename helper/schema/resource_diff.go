@@ -278,6 +278,12 @@ func (d *ResourceDiff) GetChangedKeysPrefix(prefix string) []string {
 	return keys
 }
 
+// configHasUnknown returns whether the config has an unknown value at the given
+// key, or anywhere below it.
+func (d *ResourceDiff) configHasUnknown(key string) bool {
+	return d.config != nil && d.config.IsComputed(key)
+}
+
 // diffChange helps to implement resourceDiffer and derives its change values
 // from ResourceDiff's own change data, in addition to existing diff, config, and state.
 func (d *ResourceDiff) diffChange(key string) (interface{}, interface{}, bool, bool, bool) {

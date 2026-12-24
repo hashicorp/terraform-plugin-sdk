@@ -636,6 +636,12 @@ func (d *ResourceData) init() {
 	}
 }
 
+// configHasUnknown returns whether the config has an unknown value at the given
+// key, or anywhere below it.
+func (d *ResourceData) configHasUnknown(k string) bool {
+	return d.config != nil && d.config.IsComputed(k)
+}
+
 func (d *ResourceData) diffChange(
 	k string) (interface{}, interface{}, bool, bool, bool) {
 	// Get the change between the state and the config.
