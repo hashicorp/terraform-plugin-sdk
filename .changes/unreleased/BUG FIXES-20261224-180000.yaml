@@ -1,0 +1,5 @@
+kind: BUG FIXES
+body: 'helper/schema: Fixed unknown bool, number and map values in list blocks not being planned if the old value is false, 0 or empty'
+time: 2026-12-24T18:00:00.000000+09:00
+custom:
+    Issue: "1652"

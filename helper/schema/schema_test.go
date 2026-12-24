@@ -3103,6 +3103,98 @@ func TestSchemaMap_Diff(t *testing.T) {
 				},
 			},
 		},
+
+		{
+			Name: "unknown bool, number and map in a list block with zero values in the state",
+			Schema: map[string]*Schema{
+				"block": {
+					Type:     TypeList,
+					Optional: true,
+					Elem: &Resource{
+						Schema: map[string]*Schema{
+							"bool":  {Type: TypeBool, Optional: true},
+							"int":   {Type: TypeInt, Optional: true},
+							"float": {Type: TypeFloat, Optional: true},
+							"map":   {Type: TypeMap, Optional: true, Elem: &Schema{Type: TypeString}},
+						},
+					},
+				},
+			},
+
+			State: &terraform.InstanceState{
+				ID: "id",
+				Attributes: map[string]string{
+					"block.#":       "1",
+					"block.0.bool":  "false",
+					"block.0.int":   "0",
+					"block.0.float": "0",
+					"block.0.map.%": "0",
+				},
+			},
+
+			Config: map[string]interface{}{
+				"block": []interface{}{
+					map[string]interface{}{
+						"bool":  hcl2shim.UnknownVariableValue,
+						"int":   hcl2shim.UnknownVariableValue,
+						"float": hcl2shim.UnknownVariableValue,
+						"map":   hcl2shim.UnknownVariableValue,
+					},
+				},
+			},
+
+			Diff: &terraform.InstanceDiff{
+				Attributes: map[string]*terraform.ResourceAttrDiff{
+					"block.0.bool":  {Old: "false", New: "false", NewComputed: true},
+					"block.0.int":   {Old: "0", New: "0", NewComputed: true},
+					"block.0.float": {Old: "0", New: "0", NewComputed: true},
+					"block.0.map.%": {Old: "", NewComputed: true},
+				},
+			},
+
+			Err: false,
+		},
+
+		{
+			Name: "unchanged zero values in a list block",
+			Schema: map[string]*Schema{
+				"block": {
+					Type:     TypeList,
+					Optional: true,
+					Elem: &Resource{
+						Schema: map[string]*Schema{
+							"bool": {Type: TypeBool, Optional: true},
+							"int":  {Type: TypeInt, Optional: true},
+							"map":  {Type: TypeMap, Optional: true, Elem: &Schema{Type: TypeString}},
+						},
+					},
+				},
+			},
+
+			State: &terraform.InstanceState{
+				ID: "id",
+				Attributes: map[string]string{
+					"block.#":       "1",
+					"block.0.bool":  "false",
+					"block.0.int":   "0",
+					"block.0.map.%": "0",
+				},
+			},
+
+			Config: map[string]interface{}{
+				"block": []interface{}{
+					map[string]interface{}{
+						"bool": false,
+						"int":  0,
+						"map":  map[string]interface{}{},
+					},
+				},
+			},
+
+			Diff: nil,
+
+			Err: false,
+		},
 	}
 
 	for i, tc := range cases {

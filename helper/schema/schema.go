@@ -1273,6 +1273,7 @@ func isValidFieldName(name string) bool {
 // This helps facilitate diff logic for both ResourceData and ResourceDiff with
 // minimal divergence in code.
 type resourceDiffer interface {
+	configHasUnknown(string) bool
 	diffChange(string) (interface{}, interface{}, bool, bool, bool)
 	Get(string) interface{}
 	GetChange(string) (interface{}, interface{})
@@ -1370,7 +1371,9 @@ func (m schemaMap) diffList(
 	// If the new value was set, and the two are equal, then we're done.
 	// We have to do this check here because sets might be NOT
 	// reflect.DeepEqual so we need to wait until we get the []interface{}
-	if !all && nSet && reflect.DeepEqual(os, vs) {
+	// An unknown bool, number or map in a nested block is the zero value here,
+	// so the two can also be equal if it changes. Compare each field then.
+	if !all && nSet && reflect.DeepEqual(os, vs) && !d.configHasUnknown(k) {
 		return nil
 	}
 
