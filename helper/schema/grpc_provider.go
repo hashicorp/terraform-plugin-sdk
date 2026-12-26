@@ -980,7 +980,7 @@ func (s *GRPCProviderServer) ReadResource(ctx context.Context, req *tfprotov5.Re
 
 		// If we're refreshing the resource state (excluding a recently imported resource), validate that the new identity isn't changing
 		if !res.ResourceBehavior.MutableIdentity && !readFollowingImport && !isCtyObjectNullOrEmpty(currentIdentityVal) && !currentIdentityVal.RawEquals(newIdentityVal) {
-			resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("Unexpected Identity Change: %s", "During the read operation, the Terraform Provider unexpectedly returned a different identity then the previously stored one.\n\n"+
+			resp.Diagnostics = convert.AppendProtoDiag(ctx, resp.Diagnostics, fmt.Errorf("Unexpected Identity Change: %s", "During the read operation, the Terraform Provider unexpectedly returned a different identity than the previously stored one.\n\n"+
 				"This is always a problem with the provider and should be reported to the provider developer.\n\n"+
 				fmt.Sprintf("Current Identity: %s\n\n", currentIdentityVal.GoString())+
 				fmt.Sprintf("New Identity: %s", newIdentityVal.GoString())))
